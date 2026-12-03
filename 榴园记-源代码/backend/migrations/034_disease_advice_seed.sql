@@ -1,0 +1,73 @@
+-- 15 条「对症建议」：识别出病害时给对应病的对策（每个病 3 条）。
+--
+-- ⚠️ 为什么用迁移而不是启动时种：内置条目本来就是迁移 023 种进去的，
+--    换一台机器跑迁移就该齐；靠"某个脚本记得单独跑"迟早漏。
+-- ⚠️ 正文里一个浓度/剂量数字都没有（规范 §4）；状态 unreviewed = 未审定，
+--    所以端上不会渲染剂量，也会显示"没有经过专家审定"。
+-- ⚠️ 期别写全 9 个：这些条目不按期别筛（靠 disease_classes），但库约束要求非空。
+
+INSERT INTO content_items
+  (id, kb_id, kind, title, body, stages, region, advice_kind,
+   source_ref, source_date, source_type, disease_classes, status, created_by)
+VALUES
+  (gen_random_uuid(), 'local-disease-alternaria-1', 'advice', $q$黑斑病的病果、病叶要摘下来带出园外深埋或$q$, $q$黑斑病的病果、病叶要摘下来带出园外深埋或烧毁，不要堆在树盘下——病原会随雨水溅回果面。$q$,
+   ARRAY['dormant','bud_burst','squaring','flowering','fruit_set','fruit_growth','coloring','ripe','leaf_fall']::text[], 'xx', 'warning',
+   $q$http://xx/zwgk/tzgg/202509/t20250908_2150547.html$q$, '2025-09-08', 'institute',
+   ARRAY['alternaria']::text[], 'unreviewed', NULL),
+  (gen_random_uuid(), 'local-disease-alternaria-2', 'advice', $q$修剪掉过密枝、让树冠通风透光，缩短果面结$q$, $q$修剪掉过密枝、让树冠通风透光，缩短果面结露时间；这是黑斑病最管用的非药剂手段。$q$,
+   ARRAY['dormant','bud_burst','squaring','flowering','fruit_set','fruit_growth','coloring','ripe','leaf_fall']::text[], 'xx', 'operation',
+   $q$http://xx/zwgk/tzgg/202509/t20250908_2150547.html$q$, '2025-09-08', 'institute',
+   ARRAY['alternaria']::text[], 'unreviewed', NULL),
+  (gen_random_uuid(), 'local-disease-alternaria-3', 'advice', $q$采收时病果和健果分开装筐，混装会让黑斑病$q$, $q$采收时病果和健果分开装筐，混装会让黑斑病在贮运期继续传染。$q$,
+   ARRAY['dormant','bud_burst','squaring','flowering','fruit_set','fruit_growth','coloring','ripe','leaf_fall']::text[], 'xx', 'warning',
+   $q$http://xx/zwgk/tzgg/202509/t20250908_2150547.html$q$, '2025-09-08', 'institute',
+   ARRAY['alternaria']::text[], 'unreviewed', NULL),
+  (gen_random_uuid(), 'local-disease-anthracnose-1', 'advice', $q$果面出现凹陷、有同心轮纹的病斑就马上摘除$q$, $q$果面出现凹陷、有同心轮纹的病斑就马上摘除；炭疽病在贮运期会整批发烂。$q$,
+   ARRAY['dormant','bud_burst','squaring','flowering','fruit_set','fruit_growth','coloring','ripe','leaf_fall']::text[], 'xx', 'warning',
+   $q$http://xx/zwgk/tzgg/202509/t20250908_2150547.html$q$, '2025-09-08', 'institute',
+   ARRAY['anthracnose']::text[], 'unreviewed', NULL),
+  (gen_random_uuid(), 'local-disease-anthracnose-2', 'advice', $q$雨季来临前清掉病残枝和落地病果，减少初侵$q$, $q$雨季来临前清掉病残枝和落地病果，减少初侵染源。$q$,
+   ARRAY['dormant','bud_burst','squaring','flowering','fruit_set','fruit_growth','coloring','ripe','leaf_fall']::text[], 'xx', 'operation',
+   $q$http://xx/zwgk/tzgg/202509/t20250908_2150547.html$q$, '2025-09-08', 'institute',
+   ARRAY['anthracnose']::text[], 'unreviewed', NULL),
+  (gen_random_uuid(), 'local-disease-anthracnose-3', 'advice', $q$采后尽快预冷、剔除碰伤果，炭疽病主要从伤$q$, $q$采后尽快预冷、剔除碰伤果，炭疽病主要从伤口侵入。$q$,
+   ARRAY['dormant','bud_burst','squaring','flowering','fruit_set','fruit_growth','coloring','ripe','leaf_fall']::text[], 'xx', 'warning',
+   $q$http://xx/zwgk/tzgg/202509/t20250908_2150547.html$q$, '2025-09-08', 'institute',
+   ARRAY['anthracnose']::text[], 'unreviewed', NULL),
+  (gen_random_uuid(), 'local-disease-bacterial_blight-1', 'advice', $q$出现整枝萎蔫先剪掉病枝，剪子用后消毒，不$q$, $q$出现整枝萎蔫先剪掉病枝，剪子用后消毒，不要接着剪健枝。$q$,
+   ARRAY['dormant','bud_burst','squaring','flowering','fruit_set','fruit_growth','coloring','ripe','leaf_fall']::text[], 'xx', 'warning',
+   $q$http://xx/zwgk/tzgg/202509/t20250908_2150547.html$q$, '2025-09-08', 'institute',
+   ARRAY['bacterial_blight']::text[], 'unreviewed', NULL),
+  (gen_random_uuid(), 'local-disease-bacterial_blight-2', 'advice', $q$避免园内积水和漫灌，细菌靠水和伤口传播，$q$, $q$避免园内积水和漫灌，细菌靠水和伤口传播，改成小水勤浇。$q$,
+   ARRAY['dormant','bud_burst','squaring','flowering','fruit_set','fruit_growth','coloring','ripe','leaf_fall']::text[], 'xx', 'operation',
+   $q$http://xx/zwgk/tzgg/202509/t20250908_2150547.html$q$, '2025-09-08', 'institute',
+   ARRAY['bacterial_blight']::text[], 'unreviewed', NULL),
+  (gen_random_uuid(), 'local-disease-bacterial_blight-3', 'advice', $q$发病株周边单独管理，减少人、畜和雨水把病$q$, $q$发病株周边单独管理，减少人、畜和雨水把病菌带到健株。$q$,
+   ARRAY['dormant','bud_burst','squaring','flowering','fruit_set','fruit_growth','coloring','ripe','leaf_fall']::text[], 'xx', 'warning',
+   $q$http://xx/zwgk/tzgg/202509/t20250908_2150547.html$q$, '2025-09-08', 'institute',
+   ARRAY['bacterial_blight']::text[], 'unreviewed', NULL),
+  (gen_random_uuid(), 'local-disease-cercospora-1', 'advice', $q$褐斑病多从下部老叶开始，先摘除病叶，减少$q$, $q$褐斑病多从下部老叶开始，先摘除病叶，减少再侵染。$q$,
+   ARRAY['dormant','bud_burst','squaring','flowering','fruit_set','fruit_growth','coloring','ripe','leaf_fall']::text[], 'xx', 'warning',
+   $q$http://xx/zwgk/tzgg/202509/t20250908_2150547.html$q$, '2025-09-08', 'institute',
+   ARRAY['cercospora']::text[], 'unreviewed', NULL),
+  (gen_random_uuid(), 'local-disease-cercospora-2', 'advice', $q$增施有机肥、平衡施肥把树势养起来；弱树褐$q$, $q$增施有机肥、平衡施肥把树势养起来；弱树褐斑病明显更重。$q$,
+   ARRAY['dormant','bud_burst','squaring','flowering','fruit_set','fruit_growth','coloring','ripe','leaf_fall']::text[], 'xx', 'operation',
+   $q$http://xx/zwgk/tzgg/202509/t20250908_2150547.html$q$, '2025-09-08', 'institute',
+   ARRAY['cercospora']::text[], 'unreviewed', NULL),
+  (gen_random_uuid(), 'local-disease-cercospora-3', 'advice', $q$连续阴雨过后重点复查果面和叶背，褐斑病在$q$, $q$连续阴雨过后重点复查果面和叶背，褐斑病在高温高湿时扩散最快。$q$,
+   ARRAY['dormant','bud_burst','squaring','flowering','fruit_set','fruit_growth','coloring','ripe','leaf_fall']::text[], 'xx', 'warning',
+   $q$http://xx/zwgk/tzgg/202509/t20250908_2150547.html$q$, '2025-09-08', 'institute',
+   ARRAY['cercospora']::text[], 'unreviewed', NULL),
+  (gen_random_uuid(), 'local-disease-healthy-1', 'advice', $q$健康果也要定期抽查：看果面和萼筒两侧有没$q$, $q$健康果也要定期抽查：看果面和萼筒两侧有没有小病斑，早发现早处理。$q$,
+   ARRAY['dormant','bud_burst','squaring','flowering','fruit_set','fruit_growth','coloring','ripe','leaf_fall']::text[], 'xx', 'operation',
+   $q$http://xx/zwgk/tzgg/202509/t20250908_2150547.html$q$, '2025-09-08', 'institute',
+   ARRAY['healthy']::text[], 'unreviewed', NULL),
+  (gen_random_uuid(), 'local-disease-healthy-2', 'advice', $q$健康果与病果分开存放，采收筐用完清理一遍$q$, $q$健康果与病果分开存放，采收筐用完清理一遍再进园。$q$,
+   ARRAY['dormant','bud_burst','squaring','flowering','fruit_set','fruit_growth','coloring','ripe','leaf_fall']::text[], 'xx', 'warning',
+   $q$http://xx/zwgk/tzgg/202509/t20250908_2150547.html$q$, '2025-09-08', 'institute',
+   ARRAY['healthy']::text[], 'unreviewed', NULL),
+  (gen_random_uuid(), 'local-disease-healthy-3', 'advice', $q$采前控水、避免大水漫灌，减少裂果和伤口—$q$, $q$采前控水、避免大水漫灌，减少裂果和伤口——伤口就是病菌的入口。$q$,
+   ARRAY['dormant','bud_burst','squaring','flowering','fruit_set','fruit_growth','coloring','ripe','leaf_fall']::text[], 'xx', 'operation',
+   $q$http://xx/zwgk/tzgg/202509/t20250908_2150547.html$q$, '2025-09-08', 'institute',
+   ARRAY['healthy']::text[], 'unreviewed', NULL)
+ON CONFLICT (kb_id) DO NOTHING;

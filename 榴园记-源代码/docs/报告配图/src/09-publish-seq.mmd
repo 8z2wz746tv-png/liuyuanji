@@ -1,0 +1,28 @@
+sequenceDiagram
+  autonumber
+  participant A as 管理员
+  participant W as 管理后台
+  participant S as API 服务
+  participant Q as 任务队列
+  participant K as 签名 Worker
+  participant D as 数据库
+  participant P as 农户手机
+  A->>W: 点「发布」（确认整包替换 + 写说明）
+  W->>S: POST /admin/publish
+  S->>D: 校验可发布内容（空包拒绝）并记任务
+  S->>Q: 投递发布任务
+  alt 投递失败
+    S->>D: 任务标为失败（写明原因）
+  end
+  Q->>K: 取任务
+  K->>D: 取四段内容（建议 / 政策资讯 / 行情 / 观测）
+  K->>K: 打包 → 稳定序列化 → ed25519 签名
+  K->>D: 写入发布记录（版本单调递增）
+  P->>S: 拉取知识库包
+  S->>P: 返回已签名包
+  P->>P: 用内置公钥验签
+  alt 验签通过
+    P->>P: 整包替换本地内容
+  else 验签失败
+    P->>P: 拒收并沿用旧包
+  end

@@ -1,0 +1,141 @@
+# 全套：**一台机器上跑完**（PG + API + worker + nginx）。
+#
+# 用途：演示、试用、或者只有一台机器的时候。
+#   docker compose -f infra/compose.all.yaml up -d
+#   然后浏览器打开 http://<这台机器的IP>/
+#
+# ⚠️ 前端和后端在这里是**同源**的（nginx 反代 /api），
+#    所以 CORS、跨域 cookie、APP_ORIGIN 对不上那一整类问题都不存在。
+#    两台机器部署时才会碰到那些 —— 见 compose.backend.yaml + compose.web.yaml。
+
+name: shiliu-all
+
+# ⚠️ **api 和 worker 共用这一份环境变量**（`x-` 开头的顶层字段是 compose 的扩展字段，
+#    不当成服务；`&backend-env` 是锚点，两边用 `<<: *backend-env` 合并进来）。
+#
+#    为什么必须共用：worker 也要跑 `loadConfig()`，少一个变量它就**起不来**，
+#    而编排系统只会一直重启它 —— 症状是"发布点了没反应"，翻日志才发现 worker 在崩溃循环。
+#    实测踩到：worker 那份手抄的列表漏了 8 个（PORT / APP_ORIGIN / ALLOWED_ORIGINS /
+#    OTP_HMAC_KEY / PHONE_ENCRYPTION_KEY / PHONE_INDEX_KEY / CURSOR_HMAC_KEY / SMS_PROVIDER）。
+#    手抄两份清单迟早会漂，所以这里只留一份。
+x-backend-env: &backend-env
+  # ⚠️ worker **不监听端口**，但 `loadConfig()` 是 api/worker 共用的、它要求 PORT 非空。
+  #    给它同一个值只是满足配置校验，不影响任何行为（两个进程都不靠这个值通信）。
+  PORT: "${API_PORT:-18090}"
+  DATABASE_URL: postgres://${APP_DB_USER:-shiliu_app}:${APP_DB_PASSWORD}@postgres:5432/${POSTGRES_DB:-shiliu}
+  # ⚠️ 迁移用 shiliu_migrate 这个**受控角色**，不是超级用户（规格 01 §5）
+  DATABASE_URL_MIGRATE: postgres://shiliu_migrate:${DB_MIGRATE_PASSWORD}@postgres:5432/${POSTGRES_DB:-shiliu}
+  NODE_ENV: ${NODE_ENV:-development}
+  DEMO_LAN: ${DEMO_LAN:-1}
+  DEV_OTP_INBOX: ${DEV_OTP_INBOX:-1}
+  APP_ORIGIN: ${APP_ORIGIN:-http://localhost}
+  ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
+  BUILD_SHA: ${BUILD_SHA:-local}
+  JWT_PRIVATE_KEY: ${JWT_PRIVATE_KEY:?要从 .env 里给}
+  JWT_PUBLIC_KEY: ${JWT_PUBLIC_KEY:?要从 .env 里给}
+  JWT_ISSUER: ${JWT_ISSUER:-shiliu}
+  JWT_AUDIENCE: ${JWT_AUDIENCE:-shiliu-app}
+  OTP_HMAC_KEY: ${OTP_HMAC_KEY:?要从 .env 里给}
+  PHONE_ENCRYPTION_KEY: ${PHONE_ENCRYPTION_KEY:?要从 .env 里给}
+  PHONE_INDEX_KEY: ${PHONE_INDEX_KEY:?要从 .env 里给}
+  REFRESH_REPLAY_KEY: ${REFRESH_REPLAY_KEY:?要从 .env 里给}
+  CURSOR_HMAC_KEY: ${CURSOR_HMAC_KEY:?要从 .env 里给}
+  MEDIA_URL_KEY: ${MEDIA_URL_KEY:?要从 .env 里给}
+  SMS_PROVIDER: ${SMS_PROVIDER:-dev}
+  SMS_CREDENTIALS: ${SMS_CREDENTIALS:-}
+  MEDIA_STORAGE_DRIVER: ${MEDIA_STORAGE_DRIVER:-local-fs}
+
+services:
+  postgres:
+    image: postgres:17.6-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_SUPER_USER:-shiliu}
+      POSTGRES_PASSWORD: ${POSTGRES_SUPER_PASSWORD:?要从 .env 里给数据库超级用户密码}
+      POSTGRES_DB: ${POSTGRES_DB:-shiliu}
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
+      # ⚠️ 给 initdb-deploy/01-roles.sh 用：它建的两个角色要密码，
+      #    而 PostgreSQL 官方镜像只对 .sh 做环境变量替换。
+      DB_APP_PASSWORD: ${APP_DB_PASSWORD:?要从 .env 里给应用角色密码}
+      DB_MIGRATE_PASSWORD: ${DB_MIGRATE_PASSWORD:?要从 .env 里给迁移角色密码}
+      TZ: UTC
+      PGTZ: UTC
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # ⚠️ 用部署版（密码从环境变量取），不是 infra/initdb 那份写死 devpassword 的
+      - ./initdb-deploy:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_SUPER_USER:-shiliu} -d ${POSTGRES_DB:-shiliu}"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    expose:
+      - "5432"
+
+  api:
+    image: ${BACKEND_IMAGE:-shiliu-backend:latest}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      <<: *backend-env
+      # ⚠️ 迁移 + 种内置建议**只在 api 上跑**（两个容器同时跑会撞）
+      RUN_MIGRATIONS: "1"
+      # 出网代理（只有 api 需要：天气要连 Open-Meteo，worker 只碰本地文件）。
+      # ⚠️ 两个坑叠在一起（实测）：
+      #    ① 容器里的 127.0.0.1 是容器自己，不是宿主机 —— 代理要写 host.docker.internal；
+      #    ② Node 内置 fetch（undici）默认不读 HTTP(S)_PROXY，必须开
+      #       NODE_USE_ENV_PROXY=1（Node 24 的实验参数）才生效。
+      # ⚠️ 代理端口是动态的，所以这里不写死：在 infra/.env 里配 UPSTREAM_PROXY
+      #    （形如 http://host.docker.internal:12852）。不配 = 空串 = 行为跟以前一样。
+      NODE_USE_ENV_PROXY: "1"
+      HTTPS_PROXY: ${UPSTREAM_PROXY:-}
+      HTTP_PROXY: ${UPSTREAM_PROXY:-}
+      # ⚠️ 内网调用不能走代理（api → postgres/worker 都是主机名）
+      NO_PROXY: ${NO_PROXY:-postgres,api,worker,web,localhost,127.0.0.1}
+    extra_hosts:
+      # ⚠️ Docker Desktop（Win/Mac）自带这个域名；**Linux 上必须显式给**，
+      #    否则 compose 里写 host.docker.internal 解析不了，代理永远连不上。
+      - host.docker.internal:host-gateway
+    volumes:
+      - media:/data/media
+    # ⚠️ 单机时 **api 不用对外开端口** —— 前端容器走 compose 网络找它。
+    #    想直接从宿主机调接口排查时，把下面两行取消注释。
+    # ports:
+    #   - "${API_PORT:-18090}:18090"
+
+  worker:
+    image: ${BACKEND_IMAGE:-shiliu-backend:latest}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    command: ["worker"]
+    environment:
+      <<: *backend-env
+      RUN_MIGRATIONS: "0"
+      # ⚠️ **签名私钥只给 worker，不给 api**（docs/backend-v1/01-architecture.md：
+      #    "KB 签名由受控发布任务取密钥，不把私钥发给 API/客户端"）。
+      #    发布链路：API 排任务 → 这个 worker 取出来签 → 写 content_releases。
+      #    ⚠️ 空值 = 能录入/审定，但**发布会被拒绝**（错误写在发布记录里，不是静默失败）。
+      KB_SIGNING_KEY: ${KB_SIGNING_KEY:-}
+    volumes:
+      - media:/data/media
+
+  web:
+    image: ${WEB_IMAGE:-shiliu-web:latest}
+    restart: unless-stopped
+    depends_on:
+      - api
+    environment:
+      # ⚠️ 走 compose 网络的服务名，不是 127.0.0.1
+      BACKEND_UPSTREAM: http://api:18090
+    ports:
+      - "${WEB_PORT:-80}:80"
+
+volumes:
+  pgdata:
+  media:

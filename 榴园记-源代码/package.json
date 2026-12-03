@@ -1,0 +1,45 @@
+{
+  "name": "pomegranate-app",
+  "version": "0.1.0",
+  "private": true,
+  "description": "石榴生长识别 App（试点：xxxxxx · 净皮甜）",
+  "scripts": {
+    "dev:h5": "node scripts/inject-map-key.mjs && uni",
+    "build:h5": "node scripts/build-h5.mjs",
+    "typecheck": "vue-tsc --noEmit",
+    "build:server": "esbuild server/main.ts --bundle --platform=node --format=esm --outfile=dist/server.mjs",
+    "start:server": "node dist/server.mjs",
+    "test": "node scripts/check-routes.mjs && node scripts/check-copy.mjs && node scripts/check-comments.mjs && node scripts/check-css-dup.mjs && node scripts/check-motion.mjs && node admin/check-motion.mjs && esbuild tests/*.test.ts --bundle --platform=node --format=esm --out-extension:.js=.mjs --outdir=dist/tests && node --test dist/tests/*.test.mjs",
+    "check:motion": "node scripts/check-motion.mjs",
+    "build:kb": "esbuild scripts/build-kb.mjs --bundle --platform=node --format=esm --outfile=dist/build-kb.mjs && node dist/build-kb.mjs",
+    "serve": "node scripts/serve.mjs",
+    "check:routes": "node scripts/check-routes.mjs",
+    "check:copy": "node scripts/check-copy.mjs",
+    "demo": "node scripts/demo-lan.mjs",
+    "demo:cert": "node scripts/demo-cert.mjs",
+    "postinstall": "node scripts/patch-noble-hasown.mjs",
+    "app:statusbar": "node scripts/patch-app-statusbar.mjs __UNI__D03B0CA"
+  },
+  "dependencies": {
+    "@dcloudio/uni-app": "3.0.0-alpha-5020520260821001",
+    "@dcloudio/uni-components": "3.0.0-alpha-5020520260821001",
+    "@dcloudio/uni-h5": "3.0.0-alpha-5020520260821001",
+    "@noble/ed25519": "^3.2.0",
+    "@noble/hashes": "^2.4.0",
+    "@shiliu/contracts": "file:packages/contracts",
+    "onnxruntime-web": "^1.30.0",
+    "vue": "3.4.21"
+  },
+  "devDependencies": {
+    "@dcloudio/types": "^3.4.8",
+    "@dcloudio/uni-app-plus": "^3.0.0-alpha-5020520260821001",
+    "@dcloudio/uni-app-vite": "^3.0.0-alpha-5020520260821001",
+    "@dcloudio/uni-app-vue": "^3.0.0-alpha-5020520260821001",
+    "@dcloudio/vite-plugin-uni": "3.0.0-alpha-5020520260821001",
+    "@types/node": "^26.6.5",
+    "esbuild": "^0.28.2",
+    "typescript": "5.4.5",
+    "vite": "5.2.8",
+    "vue-tsc": "2.0.19"
+  }
+}

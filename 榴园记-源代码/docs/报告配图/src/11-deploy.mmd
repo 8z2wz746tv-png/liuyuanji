@@ -1,0 +1,16 @@
+flowchart TB
+  subgraph 现场["现场部署（离线安装包，x64）"]
+    direction LR
+    W1["Web 容器<br/>App H5 + 管理后台"]
+    A1["API 服务<br/>业务 + 知识库分发"]
+    K1["签名 Worker"]
+    D1[("PostgreSQL")]
+  end
+  PH["安卓手机<br/>端侧推理 + 本地存储"]
+  PH -- "局域网 / 公网 HTTPS" --> A1
+  PH -- "拉签名包" --> A1
+  BR["农技站浏览器"] --> W1
+  W1 --> A1
+  A1 --> D1
+  K1 --> D1
+  A1 -- "天气代理" --> UP["公开气象源"]

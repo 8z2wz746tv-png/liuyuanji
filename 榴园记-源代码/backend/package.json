@@ -1,0 +1,49 @@
+{
+  "name": "@shiliu/backend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "dev": "node --watch --experimental-strip-types src/main.ts",
+    "dev:worker": "node --watch --experimental-strip-types src/worker.ts",
+    "typecheck": "tsc --noEmit",
+    "config:check": "node --experimental-strip-types scripts/config-check.ts",
+    "db:migrate": "node --experimental-strip-types scripts/migrate.ts",
+    "test:unit": "node --experimental-strip-types --test test/unit/*.test.ts",
+    "test:contract": "node --experimental-strip-types --test test/contract/*.test.ts",
+    "test:integration": "node --experimental-strip-types --test test/integration/*.test.ts",
+    "openapi:check": "node --experimental-strip-types scripts/openapi-check.ts",
+    "test": "node --experimental-strip-types --test test/unit/*.test.ts test/integration/*.test.ts test/contract/*.test.ts",
+    "restore:check": "node --experimental-strip-types scripts/restore-check.ts",
+    "restore:apply": "node --experimental-strip-types scripts/restore-apply.ts",
+    "test:restore": "node --experimental-strip-types --test test/integration/restore.test.ts",
+    "restore:activate": "node --experimental-strip-types scripts/restore-activate.ts",
+    "vision:models": "node --experimental-strip-types scripts/vision-models.ts"
+  },
+  "dependencies": {
+    "@fastify/cookie": "11.0.2",
+    "@fastify/cors": "11.1.0",
+    "@fastify/helmet": "13.0.2",
+    "@fastify/jwt": "10.0.0",
+    "@fastify/rate-limit": "10.3.0",
+    "@fastify/swagger": "9.5.1",
+    "@shiliu/contracts": "file:../packages/contracts",
+    "@sinclair/typebox": "0.34.41",
+    "decimal.js": "10.6.0",
+    "fastify": "5.12.7",
+    "jose": "6.1.0",
+    "kysely": "0.28.17",
+    "onnxruntime-node": "^1.30.0",
+    "pg": "8.16.3",
+    "pg-boss": "^12.38.0",
+    "sharp": "^0.35.5"
+  },
+  "devDependencies": {
+    "@types/node": "24.7.2",
+    "@types/pg": "8.15.5",
+    "typescript": "5.9.3"
+  }
+}

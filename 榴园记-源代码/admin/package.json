@@ -1,0 +1,26 @@
+{
+  "name": "@shiliu/admin",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "石榴记账 · 后台管理（独立前端，桌面布局）",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "vue-tsc --noEmit",
+    "test:e2e": "node test/e2e.mjs && node test/e2e-modules.mjs",
+    "check:motion": "node check-motion.mjs",
+    "test:modules": "node test/smoke-modules.mjs"
+  },
+  "dependencies": {
+    "@shiliu/contracts": "file:../packages/contracts",
+    "vue": "3.4.21"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "5.0.4",
+    "typescript": "5.9.3",
+    "vite": "5.2.8",
+    "vue-tsc": "^3.3.13"
+  }
+}

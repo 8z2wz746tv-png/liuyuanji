@@ -1,0 +1,23 @@
+flowchart TB
+  subgraph 端["手机端（uni-app + Vue3）"]
+    UI["页面层<br/>首页 / 识别 / 果园 / 资讯 / 我的"]
+    DOM["领域层<br/>物候期 · 建议规则 · 金额十进制 · 签名验签"]
+    SVC["服务层<br/>识别 · 天气 · 知识库 · 台账 · 同步"]
+    LOCAL[("本地存储<br/>记录 / 照片 / 知识库快照")]
+  end
+  subgraph 云["服务端（Node + Fastify + PostgreSQL）"]
+    API["API 服务<br/>业务接口 + 知识库分发"]
+    ADMIN["管理后台<br/>10 个模块 + 操作审计"]
+    WORKER["签名 Worker<br/>打包 + ed25519 签名"]
+    DB[("PostgreSQL<br/>32 个迁移版本")]
+  end
+  UP["公开气象源<br/>Open-Meteo"]
+  UI --> DOM --> SVC
+  SVC --> LOCAL
+  SVC -- "HTTPS 增量同步" --> API
+  SVC -- "拉签名包" --> API
+  API --> DB
+  ADMIN --> API
+  WORKER --> DB
+  WORKER -- "写入已签名发布记录" --> DB
+  API -- "天气代理" --> UP

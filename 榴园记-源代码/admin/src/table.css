@@ -1,0 +1,273 @@
+/* 后台几个列表页共用的表格 / 表单 / 按钮样式。
+ *
+ * ⚠️ **抽成一个文件而不是每个页面抄一遍**：七个页面都是"工具栏 + 表格 + 编辑卡片"，
+ *    抄七遍的话改一处样式要改七个文件，而漏掉的那个页面看起来"跟别的不一样"。
+ * ⚠️ 用 `<style scoped src="../table.css">` 引入 —— Vue 会照常加 scope 属性，
+ *    所以这里写普通类名，不会串到别的页面。
+ * ⚠️ 动效只动 `opacity` / `transform`；时长一律取 `style.css` 里的 `--dur-*` 令牌
+ *    （有 `admin/check-motion.mjs` 守着）。 */
+
+/* ── 工具栏 ── */
+.bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+.bar h2 {
+  margin: 0;
+  font-size: 15px;
+}
+
+/* ── 提示条：固定定位，出现时不顶动布局 ── */
+.toast {
+  position: fixed;
+  top: 18px;
+  left: 50%;
+  z-index: 50;
+  max-width: 620px;
+  margin: 0;
+  padding: 10px 16px;
+  background: var(--primary-dark);
+  color: #fff;
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 18%);
+  font-size: 13px;
+  transform: translateX(-50%);
+}
+
+/* ── 编辑卡片 ── */
+.card {
+  margin-bottom: 16px;
+  padding: 18px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 3%);
+}
+.card h2 {
+  margin: 0 0 14px;
+  font-size: 15px;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px 16px;
+}
+.full {
+  grid-column: 1 / -1;
+}
+label span,
+.lbl {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 12px;
+  color: var(--ink2);
+}
+label em,
+.lbl em {
+  margin-left: 6px;
+  font-style: normal;
+  color: var(--garnet);
+}
+input,
+select,
+textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  transition: border-color var(--dur-state) var(--ease), box-shadow var(--dur-state) var(--ease);
+}
+input:focus,
+select:focus,
+textarea:focus {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary-soft);
+}
+/* 格式不对的那一格：**当场标红**，不要等提交时才说 */
+input.bad {
+  border-color: var(--garnet);
+}
+.hint {
+  margin: 12px 0 0;
+  font-size: 12px;
+  color: var(--ink2);
+}
+.acts {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+}
+.acts button {
+  padding: 9px 18px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+}
+.primary {
+  padding: 9px 18px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--primary);
+  color: #fff;
+  font-weight: 600;
+}
+.primary:hover:not(:disabled) {
+  background: var(--primary-dark);
+}
+.primary:disabled {
+  background: var(--line);
+  color: var(--ink2);
+}
+
+/* ── 表格 ── */
+.wrap {
+  /* ⚠️ 高度封顶、表格自己滚：整页滚几千像素的话表头会滚没、别的块跑到好几屏之外 */
+  max-height: min(62vh, 680px);
+  overflow: auto;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+table {
+  width: 100%;
+  /* ⚠️ **auto 而不是 fixed**：fixed 下 colgroup 里没有宽度的列会被挤成 0
+     （实测 1024 宽时「石榴」竖着排、操作列被顶出可视区）。
+     auto 会把定宽的列当"期望宽度"，剩下的空间给灵活列，
+     窄屏时自动压缩而不是溢出。
+     ⚠️ 长内容仍然靠单元格上的 `nowrap`/`line-clamp` 收，不靠定了死宽。 */
+  table-layout: auto;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+th,
+td {
+  padding: 9px 12px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+th {
+  /* ⚠️ 吸顶表头：滚到第 15 行还知道哪列是什么 */
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  font-weight: 600;
+  color: var(--ink2);
+  background: #eef1ec;
+}
+tbody tr {
+  animation: rise var(--dur-enter) var(--ease) both;
+  animation-delay: calc(var(--i, 0) * var(--dur-stagger));
+  transition: background var(--dur-tap) var(--ease);
+}
+tbody tr:hover {
+  background: #fafbf8;
+}
+tbody tr:last-child td {
+  border-bottom: 0;
+}
+.nowrap {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.t {
+  font-weight: 600;
+}
+/* 第二行说明最多两行：不夹的话一条长文本能把行撑到五行高 */
+.b {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  margin-top: 2px;
+  color: var(--ink2);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.src {
+  color: var(--ink2);
+  font-size: 12px;
+  /* ⚠️ 来源名可能很长（「xx市农副产品物流中心（农业农村部信息中心）」）：
+     限宽 + 省略号，否则它会把表格顶宽、逼出横向滚动 */
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 右对齐 + 等宽数字：一列价格竖着看才对得齐 */
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.up {
+  color: var(--garnet);
+}
+.down {
+  color: var(--primary);
+}
+th.op,
+td.op {
+  text-align: right;
+}
+td.op {
+  /**
+   * ⚠️ **不能用 `display: flex`**：td 一旦不是 table-cell，就不再被拉伸到行高，
+   *    它的底边框会比同行矮一截 —— 整张表看起来"断层"（用户截图指出）。
+   *    按钮是 inline-block，靠 text-align 就能右对齐，间距用 margin。
+   */
+  text-align: right;
+  white-space: nowrap;
+}
+td.op button + button {
+  margin-left: 4px;
+}
+.mini {
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  font-size: 12px;
+  color: var(--ink2);
+}
+.mini:hover {
+  border-color: var(--primary);
+  color: var(--primary-dark);
+}
+.mini.ok {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+.mini.warn {
+  border-color: #e3cfa8;
+  color: var(--attn);
+}
+.muted {
+  color: var(--ink2);
+}
+.muted em {
+  font-style: normal;
+  color: var(--ink);
+  font-weight: 600;
+}
+.err {
+  padding: 10px 12px;
+  color: var(--garnet);
+  background: #fdf2f4;
+  border-radius: 8px;
+}
+
+/* 空态行的占位文案：不用大块空表格（看起来像加载失败） */
+.empty-cell {
+  padding: 28px 12px;
+  text-align: center;
+  color: var(--faint);
+  font-size: 13px;
+}

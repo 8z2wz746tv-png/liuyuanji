@@ -1,0 +1,76 @@
+# 依赖与构建产物
+node_modules/
+dist/
+unpackage/
+
+# ⚠️ 私钥绝不能进仓库。
+# scripts/build-kb.mjs --gen-key 默认把私钥写到 .scratch/，这里连整个 .scratch 一起挡掉。
+# 生产的签名私钥请放密钥管理服务，连磁盘都不要落。
+.scratch/
+*.key
+*.pem
+kb-dev-key*
+KB_SIGNING_KEY*
+
+# 模型与数据集：几百 MB 到几 GB 的第三方数据，不进版本库
+model/JPEGImages/
+model/Annotations/
+model/labels/
+model/runs/
+model/wheels/
+model/.pylibs_export/
+model/ImageSets/
+model/yolo/
+model/ds/
+model/splits/
+model/*.pt
+model/*.onnx
+model/*.tflite
+
+# 系统
+.DS_Store
+
+# 端到端测试跑完留下的截图（admin/test/e2e.mjs）
+admin/test/.last-run*.png
+
+# ⚠️ 训练产物：9.0 GB / 74533 个文件（两个模型 + 数据集 + 离线环境）。
+# 离线推理的 wasm 运行时（14 MB）：由 `scripts/vision-assets.mjs` 从 node_modules 拷，
+# 构建时自动生成，不进仓库。
+src/static/ort/
+
+# 训练在另一台机器上做，这里只留**接进 App 的那两个 tflite**（在 src/static/models/）。
+# ⚠️ 例外：`*_yolo11n.onnx` 两份（16 MB）**要进仓库** —— 否则换一台机器构建时
+#    没有 `Model-1/`（9 GB）就生成不出 B 方案的本地模型，而"B 方案不可用"
+#    恰恰会在最不该出问题的演示现场暴露。
+Model-1/
+
+# ⚠️ 环境变量（含高德地图 key 等）。**绝不进仓库**——见 .env.example。
+.env
+.env.local
+.env.*.local
+
+# ⚠️ 发布包：每个一两百 MB，加起来 800MB+。**不进版本库**。
+#    镜像地址和打包脚本都在 infra/ 里，需要时重打即可（见 发布包/README.md）。
+发布包/*
+# ⚠️ 但要留一张说明：不然看到"发布包/"这个空目录没人知道它是干什么的、
+#    也不知道该用 x64 还是 arm64（选错的装上去才报错，而那是在现场另一台机器上）。
+!发布包/README.md
+
+# 真机巡检的截图（每次跑都变，不入库）
+admin/.shots/
+
+# 模型权重（16 MB，不进仓库；部署时复制或用 VISION_MODEL_DIR 指定）
+backend/models/
+
+# 演示数据种子（从开发库导出：含用户与照片，不进仓库；打包时生成）
+infra/seed/
+
+# HBuilderX / IDE 与离线打包的本地产物
+.hbuilderx/
+.idea/
+
+# npm 缓存（`npm --cache` 指到这里的产物，是缓存不是产物）
+**/npm-cache/
+# CDP / Playwright 调试缓存与截图（可重新生成）
+output/
+.playwright-cli/

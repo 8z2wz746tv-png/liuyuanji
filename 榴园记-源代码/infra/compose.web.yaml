@@ -1,0 +1,22 @@
+# 前端机器：**只有 nginx + H5**。
+#
+# 用途：现场两台电脑时，这一份跑在"前端那台"上，反代到后端那台。
+#   BACKEND_UPSTREAM=http://192.168.1.5:18090 \
+#     docker compose -f infra/compose.web.yaml up -d
+#
+# ⚠️ **前端不需要数据库、不需要密钥、不需要 node** —— 它只是一个静态服务 + 反代。
+#    所以这一份拿到任何一台装了 docker 的机器上都能起。
+
+name: shiliu-web
+
+services:
+  web:
+    image: ${WEB_IMAGE:-shiliu-web:latest}
+    restart: unless-stopped
+    environment:
+      # ⚠️ **必须改成后端那台机器的 IP**（现场才知道，所以放启动参数里）。
+      #    默认值是单机部署（compose 网络里的服务名）。
+      BACKEND_UPSTREAM: ${BACKEND_UPSTREAM:?要指定后端地址，形如 http://192.168.1.5:18090}
+    ports:
+      # ⚠️ 绑 0.0.0.0：手机要连这台机器。
+      - "${WEB_PORT:-80}:80"

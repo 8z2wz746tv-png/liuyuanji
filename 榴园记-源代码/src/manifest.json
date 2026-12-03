@@ -1,0 +1,65 @@
+{
+  "name": "榴园记",
+  "appid": "__UNI__D03B0CA",
+  "description": "试点：本地 · 净皮甜",
+  "versionName": "0.1.0",
+  "versionCode": "100",
+  "vueVersion": "3",
+  "app-plus": {
+    "usingComponents": true,
+    "distribute": {
+      "android": {
+        "permissions": [
+          "<uses-permission android:name=\"android.permission.CAMERA\"/>",
+          "<uses-permission android:name=\"android.permission.READ_MEDIA_IMAGES\"/>",
+          "<uses-permission android:name=\"android.permission.INTERNET\"/>",
+          "<uses-permission android:name=\"android.permission.ACCESS_FINE_LOCATION\"/>",
+          "<uses-permission android:name=\"android.permission.ACCESS_COARSE_LOCATION\"/>"
+        ],
+        "packagename": "com.shiliu.app"
+      },
+      "icons": {
+        "android": {
+          "hdpi": "unpackage/res/icons/72x72.png",
+          "xhdpi": "unpackage/res/icons/96x96.png",
+          "xxhdpi": "unpackage/res/icons/144x144.png",
+          "xxxhdpi": "unpackage/res/icons/192x192.png"
+        },
+        "ios": {}
+      },
+      "ios": {
+        "dSYMs": false
+      },
+      "sdkConfigs": {
+        "maps": {
+          "amap": {
+            "key": "8a50ae7488499cc95c88b0aa79215bac",
+            "securityJsCode": "dd387a010842262d03b2d671528b3b23"
+          }
+        }
+      }
+    },
+    "modules": {
+      "Camera": {},
+      "Gallery": {},
+      "Maps": {}
+    },
+    "statusbar": {
+      "immersed": false,
+      "style": "dark",
+      "background": "#EEF1EC"
+    }
+  },
+  "h5": {
+    "title": "石榴生长识别",
+    "sdkConfigs": {
+      "maps": {
+        "amap": {
+          "key": "8a50ae7488499cc95c88b0aa79215bac",
+          "securityJsCode": "dd387a010842262d03b2d671528b3b23",
+          "serviceHost": ""
+        }
+      }
+    }
+  }
+}

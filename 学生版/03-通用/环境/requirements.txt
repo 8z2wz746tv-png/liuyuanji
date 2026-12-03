@@ -1,0 +1,5 @@
+# 训练与导出需要的东西。CPU 也能跑，只是慢。
+ultralytics==8.3.253
+onnx==1.17.0
+onnxruntime==1.20.1
+opencv-python==4.10.0.84

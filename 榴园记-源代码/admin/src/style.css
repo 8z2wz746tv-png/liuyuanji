@@ -1,0 +1,121 @@
+/* 后台的全局样式。**桌面优先** —— 后台是给专家在电脑上用的。 */
+
+:root {
+  /* ⚠️ 色值跟主应用同一套（叶绿 + 石榴红），但**不复用主应用的 CSS 令牌** ——
+     那边是 `page {}` 里的、uni-app 编译后才存在。这里是独立的 web 应用。
+     ⚠️ 两处色值要保持一致：同一个品牌在两个界面里不该是两种绿。 */
+  --primary: #1b5a39;
+  --primary-dark: #14452c;
+  --primary-soft: #e8efe4;
+  --garnet: #9b1c31;
+  --attn: #8a5510;
+  --ink: #1f2a24;
+  --ink2: #5b6b62;
+  --line: #dde5da;
+  --bg: #f6f7f4;
+  --card: #ffffff;
+  --radius: 10px;
+
+  /* ⚠️ 时长跟主应用**同一套两档**（见 admin 里的说明）：出场要看得见、状态切换要跟手。
+     主应用那边这两档写在 App.vue 的 `page{}` 里，后台是独立应用，所以在这里再声明一次。
+     ⚠️ 值不许各写各的：改这里等于改两个界面的动效节奏。 */
+  --dur-tap: 120ms;
+  --dur-state: 200ms;
+  /* 抽屉/面板：比状态切换慢一点（要看清"从哪滑出来"），比整页出场快（它是常驻界面的一部分） */
+  --dur-panel: 280ms;
+  --dur-enter: 600ms;
+  /* 列表逐行的节奏。**必须是个令牌**：写死在组件里的话，
+     改节奏要翻遍所有列表，而且新的列表一定会漏 */
+  --dur-stagger: 40ms;
+  --ease: cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 15px/1.6 -apple-system, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+}
+
+/**
+ * ⚠️ 按压反馈**做在全局**：后台有一堆 `button`，逐个写 `:active` 一定会漏。
+ *    120ms 是"跟手"那一档 —— 用 600ms 的话按下去像没反应。
+ */
+button {
+  font: inherit;
+  cursor: pointer;
+  transition:
+    transform var(--dur-tap) var(--ease),
+    background var(--dur-state) var(--ease),
+    border-color var(--dur-state) var(--ease),
+    color var(--dur-state) var(--ease);
+}
+
+button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+/* ⚠️ 键盘可达性：鼠标点不给焦点环，键盘 Tab 给。后台是干活的工具，
+   全靠鼠标点会漏掉"现在焦点在哪" */
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/**
+ * 面板出场：淡入 + 轻微上移。
+ *
+ * ⚠️ 用 CSS 动画而不是 `v-if` + `<Transition>` 的地方：进页面就要播的那些
+ *    （页面标题、工具栏、表格）用类名最省事，也不用为它们建组件状态。
+ *    真正"可开可关"的东西（编辑区、发布面板）用 `<Transition>`，见各自文件。
+ */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.enter {
+  animation: rise var(--dur-enter) var(--ease) both;
+}
+
+/* 列表逐行入场：一格 `--dur-stagger`，行号由组件通过 `--i` 传进来 */
+.enter-row {
+  animation: rise var(--dur-enter) var(--ease) both;
+  animation-delay: calc(var(--i, 0) * var(--dur-stagger));
+}
+
+/**
+ * ⚠️ **减少动效是硬要求**：系统里开了"减少动态效果"的人，前庭功能原因看不了位移动画。
+ *    这里把时长压到 1ms 而不是 `animation: none` —— 压时长能保证
+ *    `animationend` 之类的事件照样触发，逻辑不会因为"动画没跑"而卡住。
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+    transition-duration: 1ms !important;
+  }
+}

@@ -1,0 +1,53 @@
+# Docker 构建上下文。
+#
+# ⚠️ 这个文件不是"优化"，是**正确性**的一部分：
+#    不挡的话构建上下文有 1GB+（node_modules 265M + backend/node_modules 68M
+#    + .git + dist + 素材原图），每次构建都要传给 docker daemon。
+#
+# ⚠️ **但有两样绝不能挡**（挡了构建会以很难懂的方式失败）：
+#    `infra/`            —— Dockerfile 和入口脚本都在里面
+#    `packages/contracts/dist` —— 后端镜像只拷这个构建产物，源码不拷
+
+# 依赖：镜像里 `npm ci` 重装，不用带宿主机的（还可能带平台相关的二进制）
+node_modules
+**/node_modules
+
+# 构建产物
+dist
+**/dist
+unpackage
+output
+
+# ⚠️ contracts 的 dist **要留下**，上面那条 `**/dist` 会误伤，这里显式排除回来
+!packages/contracts/dist
+!packages/contracts/dist/**
+
+# 版本控制与编辑器
+.git
+.gitignore
+.vscode
+.idea
+
+# 密钥（⚠️ 最要紧的一条：绝不能进镜像层，镜像层是可以导出来翻的）
+.env
+**/.env
+infra/.env
+infra/dist
+
+# 打包产物
+*.tar
+*.tar.gz
+
+# 文档与素材（镜像里用不到）
+docs
+prototype
+AI_SHILIU
+Model-1
+image
+e2e
+tests
+*.png
+!src/static/**/*.png
+
+# 老的宿主后端原型（已废弃，见 server/）
+server

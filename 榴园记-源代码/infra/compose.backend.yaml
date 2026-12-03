@@ -1,0 +1,130 @@
+# 后端机器：**数据库 + API + worker**。
+#
+# 用途：现场两台电脑时，这一份跑在"后端那台"上。
+#   docker compose -f infra/compose.backend.yaml up -d
+#
+# ⚠️ 跟 `infra/compose.yaml`（开发依赖）不是一回事：
+#    那个只起 PG + MinIO，程序跑在宿主机上；这个**把后端也装进容器**。
+#
+# ⚠️ 镜像默认从本地找（`shiliu-backend:latest`）。离线现场要先
+#    `docker load -i shiliu-backend.tar`（见 infra/pack.sh）。
+
+name: shiliu-backend
+
+# ⚠️ **api 和 worker 共用这一份环境变量**（`x-` 顶层字段是 compose 的扩展字段，
+#    `&backend-env` 是锚点，两边用 `<<: *backend-env` 合并进来）。
+#    为什么必须共用：worker 也要跑 `loadConfig()`，少一个变量它就**起不来**，
+#    而编排只会一直重启它 —— 症状是"发布点了没反应"，翻日志才发现 worker 在崩溃循环。
+#    实测踩到：worker 那份手抄的列表漏了 8 个变量。手抄两份迟早会漂。
+x-backend-env: &backend-env
+  # ⚠️ 这里用**容器网络里的主机名** `postgres`，不是宿主机的 127.0.0.1
+  # ⚠️ worker **不监听端口**，但 `loadConfig()` 是 api/worker 共用的、它要求 PORT 非空。
+  #    给它同一个值只是满足配置校验，不影响任何行为（两个进程都不靠这个值通信）。
+  PORT: "${API_PORT:-18090}"
+  DATABASE_URL: postgres://${APP_DB_USER:-shiliu_app}:${APP_DB_PASSWORD:?要从 .env 里给应用角色密码}@postgres:5432/${POSTGRES_DB:-shiliu}
+  # ⚠️ 迁移用 shiliu_migrate 这个**受控角色**，不是超级用户（规格 01 §5）
+  DATABASE_URL_MIGRATE: postgres://shiliu_migrate:${DB_MIGRATE_PASSWORD}@postgres:5432/${POSTGRES_DB:-shiliu}
+  # 下面这些来自 .env（由 infra/gen-secrets.sh 生成）
+  NODE_ENV: ${NODE_ENV:-development}
+  DEMO_LAN: ${DEMO_LAN:-1}
+  DEV_OTP_INBOX: ${DEV_OTP_INBOX:-1}
+  APP_ORIGIN: ${APP_ORIGIN:?要从 .env 里给 APP_ORIGIN（前端的对外地址）}
+  ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
+  BUILD_SHA: ${BUILD_SHA:-local}
+  JWT_PRIVATE_KEY: ${JWT_PRIVATE_KEY:?要从 .env 里给}
+  JWT_PUBLIC_KEY: ${JWT_PUBLIC_KEY:?要从 .env 里给}
+  JWT_ISSUER: ${JWT_ISSUER:-shiliu}
+  JWT_AUDIENCE: ${JWT_AUDIENCE:-shiliu-app}
+  OTP_HMAC_KEY: ${OTP_HMAC_KEY:?要从 .env 里给}
+  PHONE_ENCRYPTION_KEY: ${PHONE_ENCRYPTION_KEY:?要从 .env 里给}
+  PHONE_INDEX_KEY: ${PHONE_INDEX_KEY:?要从 .env 里给}
+  REFRESH_REPLAY_KEY: ${REFRESH_REPLAY_KEY:?要从 .env 里给}
+  CURSOR_HMAC_KEY: ${CURSOR_HMAC_KEY:?要从 .env 里给}
+  MEDIA_URL_KEY: ${MEDIA_URL_KEY:?要从 .env 里给}
+  SMS_PROVIDER: ${SMS_PROVIDER:-dev}
+  SMS_CREDENTIALS: ${SMS_CREDENTIALS:-}
+  MEDIA_STORAGE_DRIVER: ${MEDIA_STORAGE_DRIVER:-local-fs}
+
+services:
+  postgres:
+    image: postgres:17.6-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_SUPER_USER:-shiliu}
+      POSTGRES_PASSWORD: ${POSTGRES_SUPER_PASSWORD:?要从 .env 里给数据库超级用户密码}
+      POSTGRES_DB: ${POSTGRES_DB:-shiliu}
+      # ⚠️ UTF-8 + UTC + C 排序：跟开发环境完全一致。
+      #    排序规则不同会让同样的 SQL 给出不同的顺序 —— 那类问题极难查。
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
+      # ⚠️ 给 initdb-deploy/01-roles.sh 用：它建的两个角色要密码，
+      #    而 PostgreSQL 官方镜像只对 .sh 做环境变量替换。
+      DB_APP_PASSWORD: ${APP_DB_PASSWORD:?要从 .env 里给应用角色密码}
+      DB_MIGRATE_PASSWORD: ${DB_MIGRATE_PASSWORD:?要从 .env 里给迁移角色密码}
+      TZ: UTC
+      PGTZ: UTC
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # ⚠️ 建应用角色（不是超级用户）。规格要求应用角色对 schema_migrations 只读。
+      # ⚠️ 用部署版（密码从环境变量取），不是 infra/initdb 那份写死 devpassword 的
+      - ./initdb-deploy:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_SUPER_USER:-shiliu} -d ${POSTGRES_DB:-shiliu}"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    # ⚠️ **不映射端口到宿主机**：数据库只在 compose 网络里可达，
+    #    外面连不上（规格 §5：数据库不公网暴露）。
+    #    真要连进去排查用 `docker compose exec postgres psql`。
+    expose:
+      - "5432"
+
+  api:
+    image: ${BACKEND_IMAGE:-shiliu-backend:latest}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      <<: *backend-env
+      # ⚠️ 迁移 + 种内置建议**只在 api 上跑**（两个容器同时跑会撞）
+      RUN_MIGRATIONS: "1"
+      # 出网代理：同 compose.all.yaml 的那段说明（天气要连外网时才需要，默认空）
+      NODE_USE_ENV_PROXY: "1"
+      HTTPS_PROXY: ${UPSTREAM_PROXY:-}
+      HTTP_PROXY: ${UPSTREAM_PROXY:-}
+      NO_PROXY: ${NO_PROXY:-postgres,api,worker,web,localhost,127.0.0.1}
+    volumes:
+      # ⚠️ 上传的照片落在卷里。用 s3 时这个卷空着也无所谓。
+      #    **不挂卷的话容器一重建照片全没** —— 那是用户的数据。
+      - media:/data/media
+    ports:
+      # ⚠️ 绑 0.0.0.0 是因为前端在**另一台机器**上，必须能连过来。
+      #    单机部署也一样（前端容器走 compose 网络，不依赖这个端口）。
+      - "${API_PORT:-18090}:18090"
+
+  worker:
+    image: ${BACKEND_IMAGE:-shiliu-backend:latest}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      api:
+        # ⚠️ 等 api 起来再起 worker：迁移是 api 跑的，
+        #    worker 提前起来会连上一个还没建表的库。
+        condition: service_healthy
+    command: ["worker"]
+    environment:
+      <<: *backend-env
+      # ⚠️ worker 不跑迁移（api 已经跑过了）
+      RUN_MIGRATIONS: "0"
+      # ⚠️ **签名私钥只给 worker，不给 api**（docs/backend-v1/01-architecture.md：
+      #    "KB 签名由受控发布任务取密钥，不把私钥发给 API/客户端"）。
+      #    发布链路：API 排任务 → 这个 worker 取出来签 → 写 content_releases。
+      #    ⚠️ 空值 = 能录入/审定，但**发布会被拒绝**（错误写在发布记录里，不是静默失败）。
+      KB_SIGNING_KEY: ${KB_SIGNING_KEY:-}
+    volumes:
+      - media:/data/media
+
+volumes:
+  pgdata:
+  media:

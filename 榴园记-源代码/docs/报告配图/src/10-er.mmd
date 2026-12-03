@@ -1,0 +1,13 @@
+erDiagram
+  USERS ||--o{ FARMS : "拥有"
+  FARMS ||--o{ SCOPES : "划分"
+  SCOPES ||--o{ TREES : "包含"
+  USERS ||--o{ OPERATIONS : "记录"
+  USERS ||--o{ SHOTS : "拍照"
+  FARMS ||--o{ HARVESTS : "采收"
+  HARVESTS ||--o{ LEDGER_ENTRIES : "关联"
+  CONTENT_ITEMS }o--|| SOURCES : "引用"
+  CONTENT_ITEMS ||--o{ CONTENT_RELEASES : "打包"
+  ADMIN_USERS ||--o{ ADMIN_AUDIT_LOG : "操作留痕"
+  MARKET_PRICES }o--|| SOURCES : "引用"
+  REGION_OBSERVATIONS }o--|| SOURCES : "引用"

@@ -1,0 +1,111 @@
+# nginx 配置模板。**启动时**由镜像自带的 envsubst 把 `${BACKEND_UPSTREAM}` 填进去
+# （nginx 官方镜像的 /docker-entrypoint.d/20-envsubst-on-templates.sh 会处理
+#  /etc/nginx/templates/*.template → /etc/nginx/conf.d/*.conf）。
+#
+# ⚠️ 之所以在启动时填而不是构建时：同一个镜像要能同时用在
+#    「两台机器」（后端 IP 现场才知道）和「一台机器」两种部署上。
+#    构建时写死的话，换个 IP 就要重新构建一遍。
+
+server {
+  listen 80;
+  server_name _;
+
+  root /usr/share/nginx/html;
+  index index.html;
+
+  # ⚠️ 关掉版本号：没必要告诉外面我们跑的是哪个 nginx。
+  server_tokens off;
+
+  # ⚠️ **重定向用相对路径**。默认 nginx 发的是绝对地址，而且带的是**容器内的端口**
+  #    —— 实测把宿主机端口映射成 18080 时（`${WEB_PORT}` 不是 80），
+  #    访问 `/admin` 会被跳到 `http://host/admin/`（掉了端口），直接打不开。
+  absolute_redirect off;
+
+  # ⚠️ **H5 是 hash 路由**（`#/pages/xxx`），所以 `/` 之外不该有真实路径。
+  #    这里仍然让未知路径回 index.html，是为了以后换 history 路由时不用改配置。
+  location / {
+    try_files $uri $uri/ /index.html;
+  }
+
+  # ⚠️ **带 hash 的产物可以长缓存**：文件名里有内容哈希，内容变了文件名就变。
+  location /assets/ {
+    expires 1y;
+    add_header Cache-Control "public, immutable";
+  }
+
+  # ⚠️ **index.html 绝不能缓存** —— 它引用的是带新 hash 的 assets，
+  #    缓存住的话改了前端用户还是打开旧的。
+  location = /index.html {
+    add_header Cache-Control "no-store";
+  }
+
+  # ⚠️ **后台管理界面，挂在 `/admin/` 下**（跟主应用同一个 nginx、同一个端口）。
+  #    它的接口请求也是相对路径 `/api/v1/admin/...`，所以下面的 `/api/` 反代直接复用。
+  #    ⚠️ 用 `root` 而不是 `alias` + `try_files`：nginx 里 `alias` 配 `try_files`
+  #       的路径拼接是出了名的坑（会拼成 `<alias><uri>` 那种），`root` 没有这个问题。
+  #    ⚠️ 兜底到 `/admin/index.html` 而不是 `/index.html` ——
+  #       兜错了会把后台的 404 变成主应用的页面，看着像"跳回首页了"。
+  location /admin/ {
+    root /usr/share/nginx/html;
+    try_files $uri $uri/index.html /admin/index.html;
+  }
+  location = /admin {
+    return 301 /admin/;
+  }
+  location /admin/assets/ {
+    root /usr/share/nginx/html;
+    expires 1y;
+    add_header Cache-Control "public, immutable";
+  }
+  location = /admin/index.html {
+    root /usr/share/nginx/html;
+    add_header Cache-Control "no-store";
+  }
+
+  # ⚠️ **反代到后端**。前端配的是 `VITE_API_BASE=same-origin`，
+  #    所以请求是相对路径 `/api/v1/...`，到这里被转到后端 ——
+  #    对浏览器来说**全程同源**，CORS 和跨域 cookie 那一整类问题都不存在。
+  # ⚠️ `/health/*` 也代理过去。**不加这条会误导排查**：
+  #    它在下面 `try_files` 的兜底下会返回 `200` + index.html 的 HTML，
+  #    `curl http://<前端>/health/ready` 看着"通了"，其实根本没到后端。
+  #    代理之后就能从前端那台机器直接探后端：
+  #      curl http://<前端IP>/health/ready   → 后端真状态
+  location /health/ {
+    proxy_pass ${BACKEND_UPSTREAM};
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+  }
+
+  location /api/ {
+    proxy_pass ${BACKEND_UPSTREAM};
+    proxy_http_version 1.1;
+
+    # ⚠️ `Host` 要**原样透传**（不是后端主机名）：后端的 CORS / Origin 校验
+    #    看的是浏览器发来的那个 Origin，改成后端主机名会对不上。
+    proxy_set_header Host $host;
+
+    # ⚠️ 这两个必须传：后端登录限流按真实来源算，
+    #    不传的话所有请求都来自 nginx 容器的 IP，**一个人就能把所有人限流掉**。
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+
+    # ⚠️ **`Origin` 原样转发**，不要抹掉也不要改写：
+    #    后端对 cookie 驱动的 refresh/logout 要求 Origin 在白名单里，
+    #    抹掉会变成"缺 Origin"而被拒（那条规则本意是挡跨站表单提交）。
+    proxy_set_header Origin $http_origin;
+
+    # ⚠️ 上传照片可能几十 MB（后端限制 50MiB），默认 1M 会 413。
+    client_max_body_size 64m;
+    proxy_request_buffering off;
+
+    # ⚠️ 导出/恢复这类接口会跑很久，默认 60s 会被 nginx 掐断。
+    proxy_read_timeout 300s;
+    proxy_send_timeout 300s;
+  }
+
+  # ⚠️ 压缩：H5 的 js/css 打出来有 1MB 上下，局域网里也值得压。
+  gzip on;
+  gzip_types text/css application/javascript application/json image/svg+xml;
+  gzip_min_length 1024;
+}

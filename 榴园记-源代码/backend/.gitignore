@@ -1,0 +1,4 @@
+
+# 后端环境变量（真密钥绝不进仓库）
+backend/.env
+backend/.env.local
