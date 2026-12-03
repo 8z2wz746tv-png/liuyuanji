@@ -68,6 +68,20 @@ const scan = computed(() => {
 const summary = computed(() => (scan.value ? summarize(scan.value.fruits) : null))
 
 /**
+ * 照片上要画的**检测框**。
+ *
+ * ⚠️ 来源是 `shot.detections`（整树模式后端真正检出的框），**不是** `scan.fruits`：
+ *    前者只标位置，后者才是逐果明细。合成一套会把"检出 4 个框"读成"4 颗果"。
+ * ⚠️ 坐标已经是**原图归一化 0~1**（服务端把 letterbox 的缩放和灰边折算掉了），
+ *    这里只乘 100% 定位，不许再拿 640 画布坐标去画。
+ */
+const boxHits = computed(() => shot.value?.detections ?? [])
+/** 近景的逐果框（带果号）。整树模式没有 scan，所以这里是空数组 */
+const fruitBoxes = computed(() => scan.value?.fruits ?? [])
+/** 有没有框要画。标题据此说"图"还是"图与检测框" */
+const hasBoxes = computed(() => boxHits.value.length > 0 || fruitBoxes.value.length > 0)
+
+/**
  * 这次记录挂在哪。**不一定挂在树上** —— 没建树的农户就是挂片区
  * （docs/管理改造方案.md §十一）。所以这里返回片区名 + 可选的株名。
  */
@@ -443,6 +457,53 @@ function showSource(a: Advice) {
             <SeasonRibbon v-if="headline" :stage="headline" mark="这次记录的期别" />
           </view>
 
+          <!-- 原图：**不依赖"有没有检出果"**。
+               ⚠️ 这块原来套在下面的 `v-if="summary && scan"` 里，而整树模式（生成期）
+                 的 `fruits` 恒为空 → 不建 scan → 图片跟着逐果清单一整块消失，
+                 表现是"识别结果页没有上传的图片"（近景固定 1 个果，所以那边正常）。
+                 照片是这次识别的依据，有没有检出果都该看得见。
+               ⚠️ 框有两个来源，**不许混成一套**：
+                 · `shot.detections` —— 整树模式的真检测框（后端换算成原图坐标）
+                 · `scan.fruits`     —— 近景的逐果明细（每颗果带期别/缺陷）
+                 第一类只标位置，第二类才带果号。 -->
+          <template v-if="shot?.image">
+            <view class="sec-title">
+              <text class="h2"><text class="h2-f">原</text>{{ hasBoxes ? '图与检测框' : '图' }}</text>
+            </view>
+            <view class="card">
+              <view class="photo-wrap">
+                <image class="photo" :src="shot.image" mode="widthFix" />
+                <!-- ① 真检测框：模型找到的目标位置，框里写期别 + 置信度 -->
+                <view
+                  v-for="(h, i) in boxHits"
+                  :key="'d' + i"
+                  class="dbox det"
+                  :style="boxStyle(h.box)"
+                >
+                  <text v-if="h.stage" class="dbox-t" :class="{ tight: h.box.y < 0.08 }">{{ stageName(h.stage) }}</text>
+                </view>
+                <!-- ② 逐果框（近景）：带果号。没 scan 时一颗都不画，不是报错 -->
+                <view
+                  v-for="f in fruitBoxes"
+                  :key="f.id"
+                  class="dbox"
+                  :class="{ bad: hasDefects(f) }"
+                  :style="boxStyle(f.box)"
+                >
+                  <text class="dbox-n">{{ f.index }}</text>
+                </view>
+              </view>
+              <!-- ⚠️ 框 ≠ 果：整树模式的框只说明"这块画面里有目标"，
+                   不说明那颗果多大、有没有病。不说清楚会被当成逐果结论。 -->
+              <text v-if="boxHits.length > 0" class="xs muted" style="display: block; margin-top: 8px">
+                框是模型找到目标的{{ boxHits.length }}处位置，只标位置，不代替逐果明细
+              </text>
+              <!-- ⚠️ 原来这里写着模型架构（YOLO11n、320×320、检测头怎么用）。
+                   那是开发文档的内容，不该出现在农户界面；用户明确要求去掉。
+                   真正需要说明的"未判缺陷 ≠ 没有缺陷"已经在逐果行的标签里体现。 -->
+            </view>
+          </template>
+
           <!-- 逐果清单 -->
           <template v-if="summary && scan">
             <!-- ⚠️ 原来是三个等宽白卡并排 —— 那是"三栏卡片"这个最典型的 AI 布局。
@@ -464,27 +525,7 @@ function showSource(a: Advice) {
               </view>
             </view>
 
-            <!-- 真照片 + 检测框。只有走"示例照片"那条路才有图 -->
-            <template v-if="shot?.image">
-              <view class="sec-title"><text class="h2"><text class="h2-f">原</text>图与检测框</text></view>
-              <view class="card">
-                <view class="photo-wrap">
-                  <image class="photo" :src="shot.image" mode="widthFix" />
-                  <view
-                    v-for="f in scan?.fruits ?? []"
-                    :key="f.id"
-                    class="dbox"
-                    :class="{ bad: hasDefects(f) }"
-                    :style="boxStyle(f.box)"
-                  >
-                    <text class="dbox-n">{{ f.index }}</text>
-                  </view>
-                </view>
-                <!-- ⚠️ 原来这里写着模型架构（YOLO11n、320×320、检测头怎么用）。
-                     那是开发文档的内容，不该出现在农户界面；用户明确要求去掉。
-                     真正需要说明的"未判缺陷 ≠ 没有缺陷"已经在逐果行的标签里体现。 -->
-              </view>
-            </template>
+            <!-- 原图块已上移到 hero 卡之后（不再依赖有没有检出果），见上面的说明 -->
 
             <view class="sec-title"><text class="h2"><text class="h2-f">照</text>片里的果子位置（{{ summary.total }} 个）</text></view>
             <view class="card">
@@ -757,6 +798,44 @@ function showSource(a: Advice) {
 .dbox.bad {
   border-color: var(--attn);
   border-width: 3px;
+}
+/**
+ * 检测框（整树模式）：**虚线**，跟逐果框（实线带果号）区分开。
+ * ⚠️ 两者语义不同 —— 实线带号的是"第 N 颗果的结论"，虚线的是"这里有个目标"。
+ * ⚠️ 颜色不能只用主题绿：照片底色不可控，石榴枝叶本身就是深绿，实测截图上
+ *    2px 深绿虚线在树叶里几乎看不见（看起来像"没画框"）。改成白虚线 + 深色描边，
+ *    亮背景深背景都能分辨。
+ */
+.dbox.det {
+  border-style: dashed;
+  border-width: 2px;
+  border-color: #ffffff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45);
+}
+/**
+ * 检测框上的期别标签。
+ *
+ * ⚠️ 默认挂在框**上方**：框内往往是刚框住的果/花，标签压在框里就把要看的东西挡住了。
+ * ⚠️ 太靠照片顶部的框（`box.y < 8%`）上方没空间，父级 `overflow:hidden` 会裁掉，
+ *    这种情况加 `.tight` 放回框内左上角。
+ */
+.dbox-t {
+  position: absolute;
+  left: -2px;
+  bottom: calc(100% + 2px);
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--primary);
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 19px;
+  white-space: nowrap;
+}
+.dbox-t.tight {
+  bottom: auto;
+  top: -2px;
+  border-radius: 0 0 8px 0;
 }
 .dbox-n {
   position: absolute;

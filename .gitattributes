@@ -1,0 +1,23 @@
+# 换行统一：仓库里一律 LF。
+# 本机 Windows 工作区是 CRLF，不加这条会把 641 个文件全部记成"已修改"，
+# 真正的改动永远淹没在噪音里。
+* text=auto eol=lf
+
+# 二进制：不参与换行转换、不做 diff（体积大、内容不可读）
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.webp  binary
+*.gif   binary
+*.ico   binary
+*.onnx  binary
+*.tflite binary
+*.pt    binary
+*.wasm  binary
+*.whl   binary
+*.zip   binary
+*.tar   binary
+*.gz    binary
+*.docx  binary
+*.pdf   binary
+*.ses   binary

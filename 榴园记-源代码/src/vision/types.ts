@@ -1,7 +1,7 @@
 import type { ShotMode, StageId } from '@/domain/stages'
 // 错误码的唯一起源在 domain，这里只引用，不重定义
 import type { IdentifyErrorCode } from '@/domain/errors'
-import type { DetectedFruit } from '@/domain/fruits'
+import type { BoxHit, DetectedFruit } from '@/domain/fruits'
 
 /**
  * 识别端口的形状。**这是页面唯一允许依赖的识别接口**——
@@ -38,8 +38,16 @@ export interface IdentifySuccessBody {
   stage: StageId | null
   /** 0~1。低于阈值不许出结论，见 docs/前端设计.md §3.2 */
   confidence: number
-  /** 检测框数。整树模式恒为 0 */
+  /** 检测框数。整树模式 = NMS 后的框数；近景模式恒为 0（分类器不出框） */
   boxes: number
+  /**
+   * 逐框位置（原图归一化 0~1），**只用来在照片上画框**。
+   *
+   * ⚠️ 跟 `boxes` 是同一批框的两种表达（数量 / 位置），不是两批数据。
+   * ⚠️ 跟 `fruits` 不是一回事：框只说明"这里有目标"，不说明那颗果多大、有没有病。
+   *    所以服务端推理**不会**用它造逐果清单（`fruits` 在整树模式恒为空）。
+   */
+  detections?: BoxHit[]
   /**
    * 出这条结论的模型标识。**由跑推理的那一方给**（服务端），前端不许按文件名猜。
    *

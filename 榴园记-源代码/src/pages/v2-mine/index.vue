@@ -389,9 +389,13 @@ const notify = ref(true)
  *    农户会反复点，以为是自己没点对。
  *    清除缓存那条原来还写死"12.5 MB"—— 那是**编的数字**，一并删掉。
  */
-const SETTINGS: { icon: IconName; t: string; v: () => string; act: () => void }[] = [
-  { icon: 'bell', t: '消息通知', v: () => (notify.value ? '已开启' : '已关闭'), act: () => (notify.value = !notify.value) },
+const SETTINGS: { icon: IconName; t: string; v: () => string; act: () => void }[] = [  { icon: 'bell', t: '消息通知', v: () => (notify.value ? '已开启' : '已关闭'), act: () => (notify.value = !notify.value) },
   { icon: 'link', t: '服务器地址', v: () => serverLabel.value, act: editServer },
+  /**
+   * 纯演示版没有服务器可查，现场最可能出问题的是"模型读不出来 / 推理跑不动"，
+   * 所以把自检放在服务器地址下面 —— 真机上一装就能自己看出是哪一环。
+   */
+  { icon: 'shield', t: '本机自检', v: () => '查模型与推理是否正常', act: goSelfCheck },
   { icon: 'info', t: '关于榴园记', v: () => 'v1.0.0', act: () => tip('榴园记 · 石榴园数字管家 v1.0.0') },
 ]
 
@@ -407,6 +411,15 @@ const SETTINGS: { icon: IconName; t: string; v: () => string; act: () => void }[
 const serverBase = ref(apiBase())
 /** 界面上显示的那一行。空串 = 同源部署（跟网页同域名），不是「没配」 */
 const serverLabel = computed(() => (serverBase.value === '' ? '同源部署' : serverBase.value))
+
+/**
+ * 打开本机自检页。
+ *
+ * @sideEffect `navigateTo` 到 v2-selfcheck（保留返回栈，用户看完能退回来）
+ */
+function goSelfCheck(): void {
+  uni.navigateTo({ url: '/pages/v2-selfcheck/index' })
+}
 
 /**
  * 改服务器地址（现场换网段时用）。

@@ -19,29 +19,27 @@ import {
   VISION_LETTERBOX_PAD,
   decodeYolo,
   topClass,
+  unletterboxBox,
   type DiseaseClassKey,
+  type LetterboxFit,
 } from '@shiliu/contracts'
 
 import { FAILURE_COPY, type IdentifyErrorCode } from '@/domain/errors'
 import { isStageId } from '@/domain/stages'
+import { assetUrl, imageSrcFor, readAssetBytes } from './model-assets'
 
-import type { FruitDefect } from '@/domain/fruits'
+import type { BoxHit, FruitDefect } from '@/domain/fruits'
 import type { IdentifyOutcome, VisionPort } from './types'
 
 /**
- * 静态资源根。
+ * 静态资源目录。
  *
- * ⚠️ 用 `BASE_URL` 而不是写死 `/`：这套东西同时被主 App（根路径）和
- *    后台（`/admin/`）构建，写死根路径在子路径下会 404。
+ * ⚠️ 走 `domain/asset.ts` 的 `staticUrl()` 而不是 `import.meta.env.BASE_URL`：
+ *    App 里 `BASE_URL` 是 `/`，拼出来是 `/static/...` —— 在 `file://` 页面下会指到
+ *    **文件系统根**，模型与 wasm 全部 404（且只在真机上暴露）。
+ *    `staticUrl` 已经按端处理成"App 相对 / H5 根绝对"。
  */
-const BASE = (import.meta.env.BASE_URL ?? '/').replace(/\/$/, '')
-
-const MODEL_URL = {
-  // ⚠️ 文件来自 `VISION_MODELS`（唯一出处），不在这里手写文件名
-  tree: `${BASE}/static/models/${VISION_MODELS.tree.assetFile}`,
-  close: `${BASE}/static/models/${VISION_MODELS.close.assetFile}`,
-}
-const ORT_WASM_DIR = `${BASE}/static/ort/`
+const ORT_WASM_DIR = assetUrl('static/ort')
 
 function fail(code: IdentifyErrorCode): IdentifyOutcome {
   const c = FAILURE_COPY[code]
@@ -67,7 +65,7 @@ interface OrtTensor {
   dims: readonly number[]
 }
 interface OrtApi {
-  env: { wasm: { wasmPaths: string; numThreads: number } }
+  env: { wasm: { wasmPaths: string; numThreads: number; wasmBinary?: ArrayBuffer | Uint8Array } }
   Tensor: new (type: 'float32', data: Float32Array, dims: readonly number[]) => unknown
   InferenceSession: {
     create: (buf: ArrayBuffer, opts?: { executionProviders?: string[] }) => Promise<{
@@ -77,10 +75,9 @@ interface OrtApi {
 }
 type OrtSession = Awaited<ReturnType<OrtApi['InferenceSession']['create']>>
 
-declare global {
-  interface Window {
-    ort?: OrtApi
-  }
+/** ort 的 UMD 构建挂在全局。**不读 `window`**：逻辑层没有 window，直接用 globalThis */
+function globalOrt(): OrtApi | undefined {
+  return (globalThis as unknown as { ort?: OrtApi }).ort
 }
 
 let ortLoading: Promise<OrtApi> | null = null
@@ -89,28 +86,43 @@ const sessions = new Map<string, Promise<OrtSession>>()
 /** 加载 `ort.min.js`（只一次）。失败要能说清"是资源没打包" */
 async function ort(): Promise<OrtApi> {
   ortLoading ??= (async () => {
-    if (window.ort !== undefined) return configure(window.ort)
+    const ready = globalOrt()
+    if (ready !== undefined) return await configure(ready)
     await new Promise<void>((resolve, reject) => {
       const el = document.createElement('script')
-      el.src = `${ORT_WASM_DIR}ort.wasm.min.js`
+      el.src = `${ORT_WASM_DIR}/ort.wasm.min.js`
       el.async = true
       el.onload = () => resolve()
       el.onerror = () => reject(new Error(`本地推理运行时没打包（${el.src} 取不到）`))
       document.head.appendChild(el)
     })
-    if (window.ort === undefined) throw new Error('ort.wasm.min.js 加载了但没挂到 window.ort')
-    return configure(window.ort)
+    const loaded = globalOrt()
+    if (loaded === undefined) throw new Error('ort.wasm.min.js 加载了但没挂到全局 ort')
+    return await configure(loaded)
   })()
   // 失败就清缓存，不然一次失败会被永久记住
   ortLoading.catch(() => { ortLoading = null })
   return ortLoading
 }
 
-function configure(m: OrtApi): OrtApi {
-  // ⚠️ wasm 必须从**同源静态目录**取：默认会去 CDN，现场没网就没了
-  m.env.wasm.wasmPaths = ORT_WASM_DIR
+/**
+ * 配好 ort 的 wasm 来源。
+ *
+ * ⚠️ **优先把 wasm 字节直接塞进去**（`wasmBinary`）：App 的页面在 `file://` 下，
+ *    ort 自己那次 `fetch('...wasm')` 会被 WebView 拦，表现是"运行时加载失败"。
+ * ⚠️ 塞不进去才退回 URL（H5 走这条，静态目录同源可取）。
+ */
+async function configure(m: OrtApi): Promise<OrtApi> {
   // ⚠️ 单线程（原因见文件头：多线程要 COOP/COEP 头）
   m.env.wasm.numThreads = 1
+  try {
+    const { bytes } = await readAssetBytes('static/ort/ort-wasm-simd-threaded.wasm')
+    m.env.wasm.wasmBinary = bytes
+  } catch (e) {
+    console.warn('[ort] wasm 字节读不到，改走 URL：', e instanceof Error ? e.message : e)
+    // ⚠️ 结尾必须有 `/`：ort 会自己拼 `ort-wasm-simd-threaded.wasm`
+    m.env.wasm.wasmPaths = `${ORT_WASM_DIR}/`
+  }
   return m
 }
 
@@ -120,13 +132,13 @@ async function sessionOf(kind: 'tree' | 'close') {
   if (cached !== undefined) return cached
   const p = (async () => {
     const m = await ort()
-    const res = await fetch(MODEL_URL[kind])
-    if (!res.ok) {
-      // ⚠️ 缺模型是**部署问题**，说法要能指路（不是"识别失败"四个字）
-      throw new Error(`本地模型没打包（${MODEL_URL[kind]} 取不到，HTTP ${res.status}）`)
-    }
-    const buf = await res.arrayBuffer()
-    return await m.InferenceSession.create(buf, { executionProviders: ['wasm'] })
+    /**
+     * ⚠️ 用 `readAssetBytes` 而不是裸 `fetch`：App 的页面在 `file://` 下，
+     *    fetch 读包内文件可能被 WebView 拦（图标能显示不代表 fetch 能读）。
+     *    这个函数内部会先 fetch、失败再走 plus.io，并把生效通道报回来。
+     */
+    const { bytes } = await readAssetBytes(`static/models/${VISION_MODELS[kind].assetFile}`)
+    return await m.InferenceSession.create(bytes, { executionProviders: ['wasm'] })
   })()
   sessions.set(key, p)
   // ⚠️ 失败了要把缓存清掉，否则一次失败会被永久记住、之后不再重试
@@ -134,13 +146,17 @@ async function sessionOf(kind: 'tree' | 'close') {
   return p
 }
 
-/** 把图片地址画成 canvas 的可读位图。H5 是 blob:/静态路径，App 是临时文件 */
+/**
+ * 把图片地址画成 canvas 的可读位图。H5 是 blob:/静态路径，App 是临时文件。
+ *
+ * ⚠️ App 的 `_doc/...` 直接给 `src` 读不出来，必须经 `imageSrcFor` 转成 `file://`。
+ */
 async function loadImage(path: string): Promise<HTMLImageElement> {
   return await new Promise((resolve, reject) => {
     const img = new Image()
     img.onload = () => resolve(img)
     img.onerror = () => reject(new Error(`图片读不出来：${path}`))
-    img.src = path
+    img.src = imageSrcFor(path)
   })
 }
 
@@ -166,15 +182,21 @@ function toNchw(rgba: Uint8ClampedArray, w: number, h: number): Float32Array {
 }
 
 /** letterbox：等比缩放到长边 size，空边填灰 114，居中（与服务端逐像素同构） */
-function letterbox(img: HTMLImageElement, size: number): Float32Array {
+function letterbox(img: HTMLImageElement, size: number): { data: Float32Array; fit: LetterboxFit } {
   const { ctx } = makeCanvas(size, size)
   ctx.fillStyle = `rgb(${VISION_LETTERBOX_PAD},${VISION_LETTERBOX_PAD},${VISION_LETTERBOX_PAD})`
   ctx.fillRect(0, 0, size, size)
   const scale = Math.min(size / img.width, size / img.height)
   const w = Math.round(img.width * scale)
   const h = Math.round(img.height * scale)
-  ctx.drawImage(img, Math.round((size - w) / 2), Math.round((size - h) / 2), w, h)
-  return toNchw(ctx.getImageData(0, 0, size, size).data, size, size)
+  const padX = Math.round((size - w) / 2)
+  const padY = Math.round((size - h) / 2)
+  ctx.drawImage(img, padX, padY, w, h)
+  return {
+    data: toNchw(ctx.getImageData(0, 0, size, size).data, size, size),
+    // 框要画回原图就得有这三个数：原图多大、缩了多少、灰边多宽
+    fit: { origW: img.width, origH: img.height, scale, drawW: w, drawH: h, padX, padY },
+  }
 }
 
 /** 短边缩到 size 再中心裁（等价 ultralytics 的 Resize + CenterCrop） */
@@ -219,14 +241,21 @@ export const localVision: VisionPort = {
 async function runTree(img: HTMLImageElement): Promise<IdentifyOutcome> {
   const m = await ort()
   const s = await sessionOf('tree')
-  const data = letterbox(img, PHENOLOGY_INPUT_SIZE)
+  const lb = letterbox(img, PHENOLOGY_INPUT_SIZE)
   const out = await s.run({
-    images: new m.Tensor('float32', data, [1, 3, PHENOLOGY_INPUT_SIZE, PHENOLOGY_INPUT_SIZE]),
+    images: new m.Tensor('float32', lb.data, [1, 3, PHENOLOGY_INPUT_SIZE, PHENOLOGY_INPUT_SIZE]),
   })
   const o = out.output0
   if (o === undefined) return fail('INFERENCE_FAILED')
 
-  const dets = decodeYolo(o.data as Float32Array, o.dims, PHENOLOGY_BOX_MIN_SCORE, PHENOLOGY_NMS_IOU)
+  // ⚠️ 传输入边长：这个 onnx 的框坐标是 0~1 归一化，解码层按量级判断后乘回 640
+  const dets = decodeYolo(
+    o.data as Float32Array,
+    o.dims,
+    PHENOLOGY_BOX_MIN_SCORE,
+    PHENOLOGY_NMS_IOU,
+    PHENOLOGY_INPUT_SIZE
+  )
   if (dets.length === 0) return abstain('NOT_A_TREE', 'tree')
   let best = dets[0]!
   for (const d of dets) if (d.score > best.score) best = d
@@ -234,11 +263,18 @@ async function runTree(img: HTMLImageElement): Promise<IdentifyOutcome> {
 
   const stage = PHENOLOGY_CLASSES[best.cls]
   if (stage === undefined || !isStageId(stage)) return fail('INFERENCE_FAILED')
+  // ⚠️ 框是 640 画布下的像素，先换回原图坐标再交给页面 —— 直接画会整体缩小并偏移
+  const detections: BoxHit[] = dets.map((d) => ({
+    box: unletterboxBox(d.box, lb.fit),
+    score: Math.round(d.score * 1000) / 1000,
+    stage: PHENOLOGY_CLASSES[d.cls] ?? null,
+  }))
   return {
     ok: true,
     stage,
     confidence: Math.round(best.score * 1000) / 1000,
     boxes: dets.length,
+    detections,
     fruits: [],
     modelId: 'yolo11n-phenology',
     modelVersion: 'onnx-fp32-local',
@@ -267,6 +303,8 @@ async function runClose(img: HTMLImageElement): Promise<IdentifyOutcome> {
     stage: null,
     confidence: Math.round(top.confidence * 1000) / 1000,
     boxes: 0,
+    // 分类器整图一个标签，没有框
+    detections: [],
     fruits: [
       {
         stage: null,

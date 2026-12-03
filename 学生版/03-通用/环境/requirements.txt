@@ -1,5 +1,17 @@
 # 训练与导出需要的东西。CPU 也能跑，只是慢。
 ultralytics==8.3.253
 onnx==1.17.0
-onnxruntime==1.20.1
 opencv-python==4.10.0.84
+
+# ⚠️ onnxruntime 的 CPU 版和 GPU 版是**两个不同的包名**，ultralytics 导出 ONNX 时
+#    按 torch.cuda.is_available() 硬挑其中一个（exporter.py:670）：
+#        有显卡 → "onnxruntime-gpu"；没显卡 → "onnxruntime"
+#    装错名字它一样认不出（它查的是包名 metadata，不是能不能 import），于是当场
+#    执行 pip install 联网拉包 —— 国内网络下就是"导出卡在最后一步好几分钟"（实测）。
+#    所以这一行不能随便改：有显卡用下面的 gpu 版；纯 CPU 机器换成
+#        onnxruntime==1.20.1
+#    ⚠️ 两边的版本号还不一样：1.20.1 有 CPU 版没有 GPU 版（GPU 是 1.20.0 / 1.20.2）。
+onnxruntime-gpu==1.20.2
+
+# ⚠️ export 时的 simplify=True 靠它做图简化。缺了同样触发联网自动安装。
+onnxslim>=0.1.71

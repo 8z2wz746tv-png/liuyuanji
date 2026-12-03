@@ -4,8 +4,7 @@
  * 结构（依赖只能向下）：
  * ```
  * service  ← 你在这里
- *   ├─ modes/tree.ts   物候：取最可信那颗 → 期别（业务判断）
- *   ├─ modes/close.ts  病害：取最高分 → 病害键（业务判断）
+ *   ├─ modes.ts        业务判定：整树取最可信那颗→期别；近景取最高分→病害键
  *   ├─ model/index.ts  **训练师交付的模型 API**（预处理/推理/解码，不认识业务词）
  *   └─ types.ts        结果类型
  * ```
@@ -14,8 +13,7 @@
  *    演示期的有意取舍，不是遗漏。
  */
 import { infer, health } from './model/index.ts'
-import { classifyClose } from './modes/close.ts'
-import { detectTree } from './modes/tree.ts'
+import { classifyClose, detectTree } from './modes.ts'
 import type { VisionResult } from './types.ts'
 
 // ⚠️ 路由从 `service` 引这个类型（历史路径），这里再导出，别改成让路由引 types
@@ -62,6 +60,6 @@ export class VisionService {
       console.warn('[vision] 模型层失败：', out.reason, out.detail ?? '')
       return { ok: false, code: 'INFERENCE_FAILED' }
     }
-    return out.mode === 'tree' ? detectTree(out.detections) : classifyClose(out.probs)
+    return out.mode === 'tree' ? detectTree(out.detections, out.fit) : classifyClose(out.probs)
   }
 }

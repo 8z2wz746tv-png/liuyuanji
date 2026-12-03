@@ -10,10 +10,12 @@ import { CUSTOM_LABEL_MAX } from '@/domain/operation'
 import type { OperationKind, OperationRecord } from '@/domain/operation'
 import { ancestorChain, scopedView } from '@/domain/scope'
 import { fetchWeather } from '@/services/weather'
+import { HAS_BACKEND } from '@/services/backend/config'
 import { checkKbUpdate, kbOutcomeText } from '@/services/kb'
 import { LOCAL_ADVICE } from '@/domain/knowledge/local'
 import { KB_BUNDLED_VERSION } from '@/domain/kbVerify'
 import { DEMO_SEED, DEMO_SEED_IMAGES } from '@/fixtures/demoSeed'
+import { DEMO_MARKET, DEMO_NOTICES } from '@/fixtures/demoContent'
 import type { Advice, MarketSnapshot, Notice, RegionObservation } from '@shiliu/contracts'
 import type { WeatherUnavailableReason } from '@/services/weather'
 import type { ShotRecord } from '@/domain/shot'
@@ -92,8 +94,16 @@ export const store = reactive({
   currentTreeId: null as string | null,
 
   demo: {
-    // 'auto' = 用真请求拿到的天气（默认）。其余三档是演示覆盖，用来点分支。
-    weather: 'auto',
+    /**
+     * 'auto' = 用真请求拿到的天气（默认）。其余三档是演示覆盖，用来点分支。
+     *
+     * ⚠️ 2026-10-25 **纯演示版（`HAS_BACKEND === false`）默认给 `clear`**：
+     *    没有后端就没有"真请求"这回事，`realWeather.weather` 永远是 null，
+     *    天气页会一直停在"没拿到"、"今天要注意"算不出来 —— 整个演示像坏了。
+     *    改成走本地演示天气后，24 小时 / 7 天 / 灾害预警 / 裂果推演全都能演。
+     *    ⚠️ 只在无后端时改，连后端时仍然是 'auto'（真数据优先）。
+     */
+    weather: HAS_BACKEND ? 'auto' : 'clear',
     irrigationDaysAgo: 6,
     forceFailure: null,
     /** 是不是已经被清空了。用来在演示面板上显示当前状态 */
@@ -116,12 +126,13 @@ export const store = reactive({
     entries: LOCAL_ADVICE as Advice[],
     /**
      * 政策 / 资讯。
-     * ⚠️ **不自带一份**：这类内容端上本来就没有，后台没发过就是空。
-     *    编一份"示例资讯"塞在这儿正是这次要删掉的东西。
+     * ⚠️ **接后端时不自带**：后台没发过就是空，不拿示例冒充发布。
+     * ⚠️ **纯演示版例外**（`HAS_BACKEND=false`）：装内置示例内容，否则首页三块全空。
+     *    首页会把"演示版内置示例内容"标出来，不冒充后台发布。
      */
-    notices: [] as Notice[],
+    notices: (HAS_BACKEND ? [] : DEMO_NOTICES) as Notice[],
     /** 站里录的行情（签名包里来的）。null = 还没发过这一节 */
-    market: null as MarketSnapshot | null,
+    market: (HAS_BACKEND ? null : DEMO_MARKET) as MarketSnapshot | null,
     /** 区域性病虫害/物候观测（站里录的） */
     observations: [] as RegionObservation[],
     /** 哪几段读不懂被跳过。⚠️ 空数组是常态，非空要在界面上说出来 */
@@ -317,37 +328,70 @@ const lastIrrigationAt = computed<number | null>(() => {
   return all.reduce<number>((a, b) => (a >= b.at ? a : b.at), 0)
 })
 
+/**
+ * 演示天气（`demo.weather !== 'auto'` 时用）。
+ *
+ * ⚠️ 这些是**演示值**，不是真实天气 —— 真实值由后端从上游 `weather_code` 带回来。
+ * ⚠️ 2026-10-25 **补上了真实时间序列**：原来 `hourly[].time` 和 `daily[].date` 都是空串，
+ *    后果是纯演示版里 24 小时预报全显示 "—"、7 天预报后 5 天没有标题、
+ *    「天气回看」也点不出东西。现在按"今天 0 点"锚定往后排，
+ *    时间/日期/日出日落都是真的相对日期，页面逻辑（判日夜、判今天/明天/周几）全部走得到。
+ *
+ * @returns 演示天气；`demo.weather === 'none'` 时返回 null（用来点"没拿到"那条分支）
+ */
 function demoWeather(): Weather | null {
   if (store.demo.weather === 'none') return null
+  const raining = store.demo.weather === 'rain'
+
+  /** 演示数据的锚点：今天 0 点（本地时区） */
+  const base = new Date()
+  base.setHours(0, 0, 0, 0)
+  const ymd = (d: Date): string =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  const ymdh = (d: Date): string => `${ymd(d)}T${String(d.getHours()).padStart(2, '0')}:00`
+  const nowHour = new Date().getHours()
+
   return {
-    rain24hMm: store.demo.weather === 'rain' ? 12 : 0,
+    rain24hMm: raining ? 12 : 0,
     tempMaxC: 32,
-    rainNext48h: store.demo.weather === 'rain',
-      // 演示天气的代码：下雨给 63（中雨），不下给 0（晴）。
-      // ⚠️ 这是**演示值**，不是真实天气 —— 真实值由 server 从上游 weather_code 带回来。
-      weatherCode: store.demo.weather === 'rain' ? 63 : 0,
-      // 演示天气的逐小时/逐天：**造几条**,因为演示模式下没有上游。
-      // 注明是演示值 —— 走真实源时这些由 server/weather.ts 从上游带回来。
-      hourly: Array.from({ length: 24 }, (_, i) => ({
-        time: '',
-        tempC: 22 + Math.round(Math.sin(i / 3) * 4),
-        code: i % 7 === 0 ? 61 : 0,
-      })),
-      // ⚠️ 日出日落也是**演示值**（跟上面几项一样）。给一对固定钟点，
-      //    好让"白天/夜晚两版插画"这条逻辑在演示模式下也走得到。
-      //    真实值由 backend 从上游 `daily=sunrise,sunset` 带回来。
-      daily: Array.from({ length: 7 }, (_, i) => ({
-        date: '',
+    rainNext48h: raining,
+    // 演示天气的代码：下雨给 63（中雨），不下给 0（晴）
+    weatherCode: raining ? 63 : 0,
+    /**
+     * 逐小时：从**当前整点**往后排 24 条，第一条就是"现在"。
+     * ⚠️ `time` 必须是带日期的 ISO（`YYYY-MM-DDTHH:00`）—— 天气页判日夜要拿它
+     *    跟同一天的日出日落比，只给钟点（"02:00"）会跨天判错。
+     */
+    hourly: Array.from({ length: 24 }, (_, i) => {
+      const t = new Date(base)
+      t.setHours(nowHour + i)
+      return {
+        time: ymdh(t),
+        tempC: 22 + Math.round(Math.sin((nowHour + i) / 3) * 4),
+        code: raining ? 61 : 0,
+      }
+    }),
+    /**
+     * 逐天：今天起 7 天。`date` 必须是真的 YYYY-MM-DD，
+     * 否则天气页的"今天/明天/周几"标签算不出来（`new Date('')` 是 NaN）。
+     */
+    daily: Array.from({ length: 7 }, (_, i) => {
+      const d = new Date(base)
+      d.setDate(d.getDate() + i)
+      return {
+        date: ymd(d),
         maxC: 26 - i,
         minC: 16 - i,
-        code: i === 2 ? 3 : 0,
+        code: i === 2 ? 3 : raining ? 61 : 0,
         uvMax: 6 - i * 0.5,
-        sunrise: '2026-10-15T06:40',
-        sunset: '2026-10-15T18:20',
-      })),
-      // 演示值：现在 26℃，风 2.4 m/s（≈8.6 km/h）
-      tempNowC: 26,
-      windKmh: 8.6,
+        // 日出日落也按当天排：天气页据此决定用白天版还是夜晚版插画
+        sunrise: `${ymd(d)}T06:40`,
+        sunset: `${ymd(d)}T18:20`,
+      }
+    }),
+    // 演示值：现在 26℃，风 2.4 m/s（≈8.6 km/h）
+    tempNowC: 26,
+    windKmh: 8.6,
   }
 }
 

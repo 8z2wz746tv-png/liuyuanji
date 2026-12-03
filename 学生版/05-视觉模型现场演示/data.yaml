@@ -1,0 +1,12 @@
+# 演示用数据配置：8 张训练 + 2 张验证。
+# ⚠️ 这套只有 10 张，只用来演示流程跑通，训不出能用的模型。
+path: .
+train: images/train
+val: images/val
+
+names:
+  0: bud          # 花芽（项目里叫「现蕾」）
+  1: flower       # 花（开花）
+  2: early-fruit  # 幼果（坐果）
+  3: mid-growth   # 中果（膨大）
+  4: ripe         # 成熟

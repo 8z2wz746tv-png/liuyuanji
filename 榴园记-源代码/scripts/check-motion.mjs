@@ -179,7 +179,12 @@ for (const file of files) {
 
   const guarded = blocks.some((b) => /prefers-reduced-motion\s*:\s*reduce/.test(b.css))
   if (guarded) hasReducedMotion = true
-  if (guarded && rel(file) === 'src/App.vue') hasGlobalReducedMotion = true
+  /**
+   * ⚠️ 比较前必须把路径分隔符统一成 `/`：Windows 上 `relative()` 给的是
+   *    `src\App.vue`，直接跟 `src/App.vue` 比**永远不相等** ——
+   *    结果是 App.vue 明明有全局守卫，却被报成"没有"（假阳性，且只在 Windows 上）。
+   */
+  if (guarded && rel(file).split('\\').join('/') === 'src/App.vue') hasGlobalReducedMotion = true
 
   // 逐元素扫交互。三层判据，任一命中就算有反馈：
   //   ① 元素自己写了 hover-class（uni 官方跨端机制）

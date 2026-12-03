@@ -13,7 +13,7 @@
 import { identifyImage } from '@/services/backend/entities'
 import { FAILURE_COPY, type IdentifyErrorCode } from '@/domain/errors'
 import { isStageId } from '@/domain/stages'
-import type { FruitDefect } from '@/domain/fruits'
+import type { BoxHit, FruitDefect, NormBox } from '@/domain/fruits'
 
 import { DISEASE_MODEL_INFO, PHENOLOGY_MODEL_INFO } from '@shiliu/contracts'
 
@@ -30,6 +30,30 @@ const KNOWN: readonly IdentifyErrorCode[] = [
 
 /** 后端的病害类别 → 缺陷词表。`healthy` 不在里面（健康 = `defects: []`） */
 const DEFECT_KEYS: readonly FruitDefect[] = ['alternaria', 'anthracnose', 'bacterial_blight', 'cercospora']
+
+/**
+ * 后端给的框 → 本地能画的框。**坏值一律丢掉，不猜**。
+ *
+ * 为什么要夹一遍：接口是外部输入，NaN / 负宽 / 超界的框会让 CSS 百分比算出
+ * `left:-30%` 这种值 —— 框跑到照片外面，看着像"检测错了"，其实是数据没校验。
+ *
+ * @param b 后端 DTO 里的框（原图归一化）
+ * @returns 收拾干净的框；字段缺失/非有限数/空框返回 null（调用方跳过）
+ */
+function readBox(b: { x: number; y: number; w: number; h: number } | undefined): NormBox | null {
+  if (b === undefined) return null
+  if (![b.x, b.y, b.w, b.h].every((v) => typeof v === 'number' && Number.isFinite(v))) return null
+  const x1 = clamp01(b.x)
+  const y1 = clamp01(b.y)
+  const x2 = clamp01(b.x + b.w)
+  const y2 = clamp01(b.y + b.h)
+  if (x2 - x1 <= 0 || y2 - y1 <= 0) return null
+  return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 }
+}
+
+function clamp01(v: number): number {
+  return v < 0 ? 0 : v > 1 ? 1 : v
+}
 
 function fail(code: IdentifyErrorCode): IdentifyOutcome {
   const c = FAILURE_COPY[code]
@@ -79,7 +103,7 @@ export const serverVision: VisionPort = {
     }
 
     /**
-     * 整树模式：后端给期别 + 框数，**没有逐果清单**（YOLO 只出框和类别，
+     * 整树模式：后端给期别 + 框数 + **逐框位置**，**没有逐果清单**（YOLO 只出框和类别，
      * 我们没做"哪个框对应哪颗果"的跟踪，硬编一个清单就是编）。
      * 近景模式：`stage` 是 null，病害结论在 `defects`。
      */
@@ -90,11 +114,23 @@ export const serverVision: VisionPort = {
         console.warn('[vision] 后端返回的期别不在词表里：', d.stage)
         return fail('INFERENCE_FAILED')
       }
+      const detections: BoxHit[] = []
+      for (const h of d.detections ?? []) {
+        const box = readBox(h.box)
+        if (box === null) continue
+        detections.push({
+          box,
+          score: h.score,
+          // 单个框的期别同样过词表：认不出就给 null，不硬塞
+          stage: h.stage !== null && isStageId(h.stage) ? h.stage : null,
+        })
+      }
       return {
         ok: true,
         stage: d.stage,
         confidence: d.confidence,
         boxes: d.boxes,
+        detections,
         fruits: [],
         modelId: d.model.id,
         modelVersion: d.model.version,
@@ -108,6 +144,8 @@ export const serverVision: VisionPort = {
       stage: null,
       confidence: d.confidence,
       boxes: 0,
+      // ⚠️ 分类器整图一个标签，没有框。空数组是"它本来就不出框"，不是"框丢了"
+      detections: [],
       modelId: d.model.id,
       modelVersion: d.model.version,
       fruits: [

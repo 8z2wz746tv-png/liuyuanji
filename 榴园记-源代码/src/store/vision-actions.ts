@@ -8,7 +8,7 @@
 import { HAS_BACKEND } from '@/services/backend/config'
 import { createObservation } from '@/services/backend/entities'
 import type { Scope } from '@/domain/scope'
-import type { DetectedFruit } from '@/domain/fruits'
+import type { BoxHit, DetectedFruit } from '@/domain/fruits'
 import { DISEASE_MODEL, PHENOLOGY_MODEL } from '@/domain/models'
 import type { StageId } from '@/domain/stages'
 
@@ -68,6 +68,13 @@ export async function saveShot(input: {
   /** 检出/识别到的果实（近景模式）。跟着 shot 一起进内存 */
   detected?: DetectedFruit[]
   /**
+   * 照片上的检测框（整树模式）。**只用来画框，不是果** —— 别把它塞进 `detected`。
+   *
+   * ⚠️ 不进后端：`observations` 只存结论与逐果明细，没有"框"这张表。
+   *    所以它只活在内存里，刷新后画不出来（现状口径，要跨刷新得先加表）。
+   */
+  detections?: BoxHit[]
+  /**
    * 出结论的模型标识（服务端推理给的真实值）。
    *
    * ⚠️ **不给就按 `domain/models.ts` 的文件名填**（示例照片那条路：结论是预先
@@ -87,6 +94,7 @@ export async function saveShot(input: {
       source: input.source,
       at: input.at,
       ...(input.image !== undefined ? { image: input.image } : {}),
+      ...(input.detections !== undefined ? { detections: input.detections } : {}),
     })
     if (input.detected !== undefined && input.detected.length > 0) {
       addScan({ shotId: s.id, at: s.at, detected: input.detected })
@@ -173,6 +181,7 @@ export async function saveShot(input: {
     source: input.source,
     at: input.at,
     ...(input.image !== undefined ? { image: input.image } : {}),
+    ...(input.detections !== undefined ? { detections: input.detections } : {}),
     idOverride: r.data.id,
   })
   if (input.detected !== undefined && input.detected.length > 0) {

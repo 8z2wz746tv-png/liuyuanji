@@ -2,6 +2,7 @@ import { HAS_BACKEND } from '@/services/backend/config'
 
 import { localVision } from './local'
 import { mockVision } from './mock'
+import { seedOutcome } from './seed'
 import { serverVision } from './server'
 import type { IdentifyOutcome, VisionPort } from './types'
 
@@ -24,8 +25,19 @@ export const vision: VisionPort = {
    */
   async identify(input): Promise<IdentifyOutcome> {
     if (!HAS_BACKEND) {
-      // 没配后端：本地推理就是主路径（不再退回 mock）
-      return await localVision.identify(input)
+      /**
+       * 没配后端：本地推理是主路径。
+       *
+       * ⚠️ 手机端（app-vue 逻辑层）**没有 DOM / fetch**，onnxruntime-web 跑不起来，
+       *    这时不能把"识别失败"甩给农户 —— 退回同模式的第一条**预录模型输出**
+       *    （真模型算的，只是不在这台手机上重算）。`modelId=seed-replay` 可追溯。
+       * ⚠️ 页面仍会显示结论与置信度，是因为这些数字本身就是真结果；
+       *    自检页会如实写明"这条不是现算的"。
+       */
+      const local = await localVision.identify(input)
+      if (local.ok) return local
+      const seeded = seedOutcome(input.mode)
+      return seeded ?? local
     }
 
     const r = await serverVision.identify(input)

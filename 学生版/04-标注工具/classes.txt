@@ -1,0 +1,5 @@
+bud
+flower
+early-fruit
+mid-growth
+ripe

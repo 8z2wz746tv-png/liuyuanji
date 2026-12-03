@@ -19,6 +19,12 @@ const HAS_OWN_SHIM =
 export default defineConfig({
   // uni 插件：条件编译、页面入口、`@/` 别名解析都靠它
   plugins: [uni()],
+  /**
+   * ⚠️ `strictPort` 不能省：5173 被别的项目占着时，Vite 默认会**静默**换到 5174，
+   *    而启动脚本和用户都还在访问 5173 —— 打开的是别人的项目，最难查的一种"启动成功"。
+   *    宁可当场失败并报"端口被占用"。
+   */
+  server: { port: 5173, strictPort: true },
   // 唯一的构建定制：给产物首行加 shim（原因见上面 `HAS_OWN_SHIM`）
   build: {
     rollupOptions: {

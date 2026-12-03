@@ -35,12 +35,20 @@ def runtime_data_yaml() -> str:
 
 WEIGHT = HERE.parent / '训练结果' / 'runs' / 'detect' / 'weights' / 'best.pt'
 
-parser = argparse.ArgumentParser()
-parser.add_argument('--split', default='test', choices=['val', 'test'])
-args = parser.parse_args()
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--split', default='test', choices=['val', 'test'])
+    args = parser.parse_args()
 
-if not WEIGHT.exists():
-    raise SystemExit(f'还没训练过：找不到 {WEIGHT}\n先跑 train.py（建议先 --epochs 3 --fraction 0.1 试水）')
-model = YOLO(str(WEIGHT))
-m = model.val(data=runtime_data_yaml(), split=args.split, imgsz=640)
-print(f'\n[{args.split}] mAP50：{m.box.map50:.4f}   mAP50-95：{m.box.map:.4f}')
+    if not WEIGHT.exists():
+        raise SystemExit(f'还没训练过：找不到 {WEIGHT}\n先跑 train.py（建议先 --epochs 3 --fraction 0.1 试水）')
+    model = YOLO(str(WEIGHT))
+    m = model.val(data=runtime_data_yaml(), split=args.split, imgsz=640)
+    print(f'\n[{args.split}] mAP50：{m.box.map50:.4f}   mAP50-95：{m.box.map:.4f}')
+
+
+# ⚠️ Windows 上必须有这层守卫（validation 同样用 spawn 起子进程），
+#    否则报 "An attempt has been made to start a new process before the current
+#    process has finished its bootstrapping phase"。Linux/macOS 不触发。
+if __name__ == '__main__':
+    main()

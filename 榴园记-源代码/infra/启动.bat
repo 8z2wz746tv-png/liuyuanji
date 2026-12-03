@@ -163,7 +163,12 @@ rem    现场那台 Windows 上通常只装了 Docker Desktop，不会为这个�
 where node >nul 2>nul
 if not errorlevel 1 (
   node "infra\gen-env.mjs" "infra\.env"
-  exit /b %errorlevel%
+  rem ⚠️ 不能写成 exit /b %errorlevel%：%VAR% 在**解析整个块**时就展开了，
+  rem    拿到的是上面 where node 的 0，于是 node 失败也会返回成功，
+  rem    后面 compose up 拿着半截 .env 起来，报错原因全被掩盖。
+  rem    if errorlevel 是运行时判断，才拿得到真实退出码。
+  if errorlevel 1 exit /b 1
+  exit /b 0
 )
 echo   这台机器没装 node，借后端镜像里的 node 生成密钥…
 docker run --rm -v "%CD%\infra:/gen" --entrypoint node shiliu-backend:latest /gen/gen-env.mjs /gen/.env

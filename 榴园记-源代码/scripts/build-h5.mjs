@@ -33,7 +33,13 @@ try {
   execFileSync(process.execPath, [path.join(root, 'scripts', 'inject-map-key.mjs')], {
     stdio: 'inherit',
   })
-  execFileSync('npx', ['uni', 'build'], { cwd: root, stdio: 'inherit' })
+  // ⚠️ 不用 `npx`：Windows 上 npx 是 npx.cmd，spawn 不开 shell 就报 ENOENT（构建直接失败）。
+  //    直接拿 uni 的 CLI 入口，跨平台一致，也不依赖 PATH。
+  execFileSync(
+    process.execPath,
+    [path.join(root, 'node_modules', '@dcloudio', 'vite-plugin-uni', 'bin', 'uni.js'), 'build'],
+    { cwd: root, stdio: 'inherit' }
+  )
 } finally {
   fs.writeFileSync(mf, original)
   console.log('  manifest 已还原（仓库里那份不含 key）')

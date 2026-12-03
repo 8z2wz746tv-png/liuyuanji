@@ -29,6 +29,29 @@ export type SizeGrade = 'small' | 'medium' | 'large'
  */
 export type PosHint = 'tl' | 'tc' | 'tr' | 'ml' | 'mc' | 'mr' | 'bl' | 'bc' | 'br'
 
+/** 归一化框（0~1，相对原图）。画到照片上时直接用百分比，跟图片显示多大无关 */
+export interface NormBox {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+/**
+ * 一个**检测框**：模型在画面里找到了目标。
+ *
+ * ⚠️ **它不是一颗果**。框只说明"这块画面里有目标"，不说明那颗果的期别以外的事
+ *    （大小、缺陷都没有）。所以它单独一条通道，**不进 `fruits`** ——
+ *    混进去会把"检出 4 个框"变成"4 颗果"，果园的果数与产量统计全被污染。
+ * ⚠️ 来源有两处：服务端 `detections`、端上兜底 `runTree` 的本地换算，形状必须一致。
+ */
+export interface BoxHit {
+  box: NormBox
+  score: number
+  /** 这个框判出的期别；类别超出词表时为 null（不硬塞） */
+  stage: StageId | null
+}
+
 export interface DetectedFruit {
   /**
    * 这颗果判出来的期别。
@@ -58,7 +81,7 @@ export interface DetectedFruit {
    */
   defects: FruitDefect[] | null
   /** 归一化检测框，0~1 */
-  box: { x: number; y: number; w: number; h: number }
+  box: NormBox
   confidence: number
 }
 

@@ -611,6 +611,17 @@ export type VisionOutcomeDto =
       confidence: number
       /** 检测框数（NMS 后）。近景模式恒 0 */
       boxes: number
+      /**
+       * 逐框位置（**原图归一化 0~1**，服务端已把 letterbox 的灰边和缩放折算掉）。
+       *
+       * ⚠️ 老后端不返回这个字段 → 这里声明成可选，取用方一律 `?? []`。
+       * ⚠️ 它只用来画框，**不是果子明细**：别拿它造 `fruits`。
+       */
+      detections?: {
+        box: { x: number; y: number; w: number; h: number }
+        score: number
+        stage: string | null
+      }[]
       /** 近景的病害结论：`[]` 判过没病；非空 = 具体病害 */
       defects: string[]
       /** 出这条结论的模型（由服务端报，不是前端猜的） */

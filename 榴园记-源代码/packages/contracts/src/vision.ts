@@ -204,6 +204,78 @@ export interface VisionDetection {
   box: { x: number; y: number; w: number; h: number }
 }
 
+/**
+ * 归一化框：**原图坐标 0~1**（左上角 + 宽高）。
+ *
+ * ⚠️ 跟 `VisionDetection.box` **不是一回事**：那个是"模型输入边长（如 640）下的像素"，
+ *    还带着 letterbox 的灰边偏移。要画到照片上必须先过 `unletterboxBox()`，
+ *    否则框会整体缩小并偏到左上角（不报错，只是画歪）。
+ */
+export interface VisionBox {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+/**
+ * letterbox 的拟合参数 —— 把模型坐标系换回原图坐标系必需的三个事实：
+ * 原图多大、缩了多少、灰边多宽。**只有做预处理的那一层知道**，所以由它产出、随结果往下传。
+ *
+ * ⚠️ `origW/origH` 是 **EXIF 方向修正之后**的尺寸。手机竖拍的照片文件里宽高是横的，
+ *    `.rotate()` 转过之后才是人看到的方向；用修正前的宽高换算，框会整体转 90°。
+ */
+export interface LetterboxFit {
+  origW: number
+  origH: number
+  /** 等比缩放比（长短边同一个） */
+  scale: number
+  /** 画布内实际画出的宽（模型输入边长下的像素，= round(原图宽 × scale)） */
+  drawW: number
+  drawH: number
+  /** 左侧/顶部灰边宽度（模型输入边长下的像素） */
+  padX: number
+  padY: number
+}
+
+/**
+ * 模型输入边长下的框 → **原图归一化框**（0~1，已裁到画面内）。
+ *
+ * @param box `VisionDetection.box`，坐标是模型输入边长下的像素
+ * @param fit 同一次预处理产出的拟合参数
+ * @returns 0~1 的框，保留 4 位小数（够画到像素级，又不会把 payload 撑大）
+ */
+export function unletterboxBox(box: VisionBox, fit: LetterboxFit): VisionBox {
+  const x1 = clamp01((box.x - fit.padX) / fit.drawW)
+  const y1 = clamp01((box.y - fit.padY) / fit.drawH)
+  const x2 = clamp01((box.x + box.w - fit.padX) / fit.drawW)
+  const y2 = clamp01((box.y + box.h - fit.padY) / fit.drawH)
+  return { x: round4(x1), y: round4(y1), w: round4(x2 - x1), h: round4(y2 - y1) }
+}
+
+function clamp01(v: number): number {
+  return v < 0 ? 0 : v > 1 ? 1 : v
+}
+
+function round4(v: number): number {
+  return Math.round(v * 10000) / 10000
+}
+
+/**
+ * 一个**检测框**：模型在画面里找到了一处目标。
+ *
+ * ⚠️ **它不是一颗果**。框只说明"这块画面里有目标"，不说明那颗果多大、有没有病
+ *    （这些我们都没做）。所以它走**单独一条通道**，不进 `fruits` ——
+ *    塞进 `fruits` 会把"检出 N 个框"变成"N 颗果"，果园的果数、产量统计全被污染。
+ */
+export interface VisionBoxHit {
+  /** 原图归一化坐标（0~1） */
+  box: VisionBox
+  score: number
+  /** 这个框判出的期别；类别超出词表时为 `null`（不硬塞一个词表外的 id） */
+  stage: StageId | null
+}
+
 /** 交并比。NMS 用 */
 /**
  * 两个框的交并比（NMS 用）。
@@ -225,33 +297,33 @@ export function visionIou(
 }
 
 /**
- * 解 ultralytics 导出的检测头：`[1, 4+C, A]`（C=类别数，A=候选框数）。
+ * 解 ultralytics 检测头输出（`[1, 4+C, A]`），得到 NMS 之后的框。
  *
- * ⚠️ 导出时**已经做过 sigmoid**，输出就是 0~1 概率 —— 再 sigmoid 一次会把 0.9
- *    压成 0.71，看着像"模型不太确定"，其实是重复处理。
- * ⚠️ NMS **不看类别**：同一颗果被检成两个类别时也要合并
- *    （多标签场景下同位置两类都高分是常见现象，留着会虚报果数）。
- */
-/**
- * 解 ultralytics 检测头输出，得到去重后的框。
- * @param data 模型输出张量（行主序，`[1, 4+C, A]` 展平）
- * @param dims 张量形状，取 `dims[1]`=4+类别数、`dims[2]`=候选框数
- * @param minScore 低于它的候选直接丢（`PHENOLOGY_BOX_MIN_SCORE`）
- * @param nmsIou 同一颗果被检两次的 IoU 上限（`PHENOLOGY_NMS_IOU`）
- * @returns 已排序、已 NMS 的检测框；服务端写 `observations` / `observation_fruits` 的输入
+ * ⚠️ 三件必须搞对的事：
+ *  1. 导出时**已经做过 sigmoid**，再 sigmoid 会把 0.9 压成 0.71（像"不确定"，其实是重复处理）
+ *  2. NMS **不看类别**：同一颗果被判成两类也要合并，否则虚报果数
+ *  3. 坐标单位不统一：ultralytics 的 onnx 导出给像素，它内部/tflite 导出给 0~1
+ *     （本仓库的 phenology onnx 实测最大 0.993）。判错的后果不是报错，是框全挤在左上角、
+ *     宽高近 0 —— 界面上看着像"没检到"。判据是量级：候选坐标全 ≤ 1.5 就按归一化处理。
+ *
+ * @param imgsz 模型输入边长（640）；归一化坐标按它换算成像素
+ * @returns 已排序、已 NMS 的框，坐标**统一成输入边长下的像素**
  */
 export function decodeYolo(
   data: Float32Array,
   dims: readonly number[],
   minScore: number,
-  nmsIou: number
+  nmsIou: number,
+  imgsz: number
 ): VisionDetection[] {
   const channels = dims[1] ?? 0
   const anchors = dims[2] ?? 0
   const classCount = channels - 4
   if (classCount <= 0 || anchors <= 0) return []
 
-  const cands: VisionDetection[] = []
+  /** 先收原始四元组，等单位判完再换算 —— 不能边收边乘 */
+  const raw: { cls: number; score: number; cx: number; cy: number; w: number; h: number }[] = []
+  let maxCoord = 0
   for (let a = 0; a < anchors; a++) {
     let bestScore = 0
     let bestCls = -1
@@ -267,8 +339,21 @@ export function decodeYolo(
     const cy = data[1 * anchors + a] ?? 0
     const w = data[2 * anchors + a] ?? 0
     const h = data[3 * anchors + a] ?? 0
-    cands.push({ cls: bestCls, score: bestScore, box: { x: cx - w / 2, y: cy - h / 2, w, h } })
+    for (const v of [cx, cy, w, h]) if (v > maxCoord) maxCoord = v
+    raw.push({ cls: bestCls, score: bestScore, cx, cy, w, h })
   }
+  // 只有归一化坐标才可能整体 ≤ 1.5；像素坐标下一个真框至少有几十像素
+  const unit = maxCoord <= 1.5 ? imgsz : 1
+
+  const cands: VisionDetection[] = raw.map((r) => {
+    const w = r.w * unit
+    const h = r.h * unit
+    return {
+      cls: r.cls,
+      score: r.score,
+      box: { x: r.cx * unit - w / 2, y: r.cy * unit - h / 2, w, h },
+    }
+  })
 
   cands.sort((p, q) => q.score - p.score)
   const kept: VisionDetection[] = []

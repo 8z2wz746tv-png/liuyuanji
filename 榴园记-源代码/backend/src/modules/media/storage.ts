@@ -13,7 +13,7 @@
  */
 import { createHash, createHmac } from 'node:crypto'
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
-import { dirname, join, normalize, resolve } from 'node:path'
+import { dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path'
 
 export interface StoredObject {
   key: string
@@ -59,7 +59,22 @@ export class LocalFsStorage implements Storage {
    */
   private pathOf(key: string): string {
     const p = resolve(this.root, normalize(key))
-    if (p !== this.root && !p.startsWith(this.root + '/')) {
+    /**
+     * ⚠️ **不能用 `p.startsWith(this.root + '/')` 判断**。
+     *    `resolve()` 是**平台相关**的：Windows 上给 `D:\...\media\farms\x.jpg`，
+     *    macOS/Linux 上给 `/app/media/farms/x.jpg`。拼一个正斜杠去 startsWith，
+     *    在 Linux 上永远成立、在 Windows 上**永远不成立** ——
+     *    结果是任何 key 都被判成"越界"，照片一张也传不上（实测踩过）。
+     *
+     * ⚠️ 改用 `relative()`：它是跨平台的，且三种情况能干净区分开 ——
+     *    · 在根目录内 → 返回相对路径（不以 `..` 开头）→ 通过
+     *    · 越界（`../` 之类）→ 返回以 `..` 开头的路径 → 拒绝
+     *    · 跨盘符（Windows 上 `D:` 的根配 `C:\` 的 key）→ 返回绝对路径 → 拒绝
+     *    同一个判断在 Windows / macOS / Linux 上结论一致，不存在哪边"顺便能用"。
+     */
+    const rel = relative(this.root, p)
+    const escapes = rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel)
+    if (escapes) {
       throw new Error(`对象键越出了存储根目录：${key}`)
     }
     return p

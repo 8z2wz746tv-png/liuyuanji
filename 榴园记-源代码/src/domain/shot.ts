@@ -7,6 +7,7 @@
  *    放进 domain（层 10）两边都引得到。
  *    （跟 `Block` / `OperationRecord` 一个待遇，它们本来也在 domain。）
  */
+import type { BoxHit } from './fruits'
 import type { Scope } from './scope'
 import type { ShotMode, StageId } from './stages'
 
@@ -46,4 +47,14 @@ export interface ShotRecord {
    *    接口地址不能直接当 `src`（见 `services/backend/media-url.ts`）。
    */
   image?: string
+  /**
+   * 这张照片上检测到的框（整树模式才有；近景分类器不出框）。
+   *
+   * ⚠️ **只用来在照片上画框**，不是果子明细 —— 果明细在 `FruitScan.fruits`，
+   *    两者混用会把"检出 4 个框"读成"4 颗果"。
+   * ⚠️ 坐标已经是**原图归一化 0~1**：服务端换算过（它才有 letterbox 参数），
+   *    前端只管乘 100% 定位，不许再拿 640 画布坐标直接画。
+   * ⚠️ 只活在内存里（不随 observations 落库）：刷新后画不出来，这是当前口径。
+   */
+  detections?: BoxHit[]
 }

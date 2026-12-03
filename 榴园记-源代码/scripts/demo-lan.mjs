@@ -23,20 +23,38 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const H5_PORT = 4399
 const API_PORT = 18090
 
-/** 拿到本机**局域网** IPv4。⚠️ 排除回环和虚拟网卡 —— 手机连不上 127.0.0.1 和 docker0 那种 */
+// 后端用 `--experimental-strip-types` 直跑 .ts，Node 22 以下不支持，早点说清楚
+if (Number(process.versions.node.split('.')[0]) < 22) {
+  console.error(`❌ 当前 Node ${process.versions.node}，后端要 22+（项目标定 24）。换个 node 再跑。`)
+  process.exit(1)
+}
+
 /**
- * 列出本机的局域网 IPv4（排除回环与虚拟网卡）。
+ * 网卡优先级：0 物理网卡（WiFi/有线），1 不认识，2 虚拟网卡。
+ * @param n 网卡名
+ * @returns 0/1/2，越小越优先
+ */
+function score(n) {
+  if (/^(en\d|wlan|wifi|eth|以太网|无线)/i.test(n)) return 0
+  if (/(virtual|vmware|vmnet|vbox|vethernet|hyper-v|wsl|docker|loopback|tap|tun|bluetooth|蓝牙|本地连接)/i.test(n)) return 2
+  return 1
+}
+
+/** 私有网段（手机只可能连这些） */
+const isPrivate = (ip) => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip)
+
+/**
+ * 列出本机的局域网 IPv4（排除回环、虚拟网卡与 169.254 自动地址）。
  * @returns {name, address} 数组，物理网卡优先；调用方取第一个当访问地址
  */
 function lanIps() {
   return Object.entries(networkInterfaces())
     .flatMap(([name, addrs]) => (addrs ?? []).map((a) => ({ name, ...a })))
-    .filter((a) => a.family === 'IPv4' && !a.internal)
-    // 优先真实网卡：en0(WiFi)/en1 排前面，utun/brigde/vmnet 这类虚拟的排后面
-    .sort((a, b) => {
-      const score = (n) => (/^(en\d|wlan|eth)/.test(n) ? 0 : /^(utun|bridge|vmnet|vbox|docker)/.test(n) ? 2 : 1)
-      return score(a.name) - score(b.name)
-    })
+    // ⚠️ 169.254.x 是拿不到 DHCP 时的自动地址，手机永远连不上，先剔掉
+    .filter((a) => a.family === 'IPv4' && !a.internal && !a.address.startsWith('169.254.'))
+    // ⚠️ 网卡名要按**不分大小写**匹配：Windows 上叫「WLAN」「以太网」，
+    //    写死小写正则会全部落空，最后挑到 VirtualBox 那张 169.254 的
+    .sort((a, b) => score(a.name) - score(b.name) || (isPrivate(b.address) ? 1 : 0) - (isPrivate(a.address) ? 1 : 0))
 }
 
 const ips = lanIps()
@@ -118,28 +136,42 @@ function start(name, cmd, args, opts) {
   return c
 }
 
-const nvmSh = join(process.env.HOME ?? '', '.nvm/nvm.sh')
-// 本机用 nvm 管 Node 时，子 shell 里先 source nvm 并切到 24，否则后端起不来
-const withNode = (cmd) =>
-  existsSync(nvmSh)
-    ? `source "${nvmSh}" >/dev/null 2>&1; nvm use 24 >/dev/null 2>&1; ${cmd}`
-    : cmd
-
 // ① 后端：DEMO_LAN=1 放行局域网来源 + http
-start(
-  'backend',
-  'bash',
-  ['-c', withNode(`cd "${ROOT}/backend" && DEMO_LAN=1 NODE_ENV=development DEV_OTP_INBOX=1 \
-    DATABASE_URL="postgres://shiliu_app@127.0.0.1:55432/shiliu" PORT=${API_PORT} \
-    node --experimental-strip-types src/main.ts`)],
-  {}
-)
+// ⚠️ **绝不用 bash 起**：Windows 上 `bash` 在 PATH 里命中 C:\Windows\System32\bash.exe（WSL 启动器），
+//    默认发行版里没有 /bin/bash → `execvpe(/bin/bash) failed`，后端一次都起不来。
+// ⚠️ **DATABASE_URL 不在这里写死**：端口由 backend/.env 决定（本机 5432，Mac 那台是 55432）。
+//    写死一个数，换台机器就是"后端连不上库"，而报错长在另一处。
+start('backend', process.execPath, ['--experimental-strip-types', 'src/main.ts'], {
+  cwd: join(ROOT, 'backend'),
+  // ⚠️ `KB_SIGNING_KEY: ''` 是故意的：私钥只该给 worker。项目的 dotenv 是
+  //    「已有环境变量优先、不覆盖」，给空串等于告诉 API「没配」——否则每次启动都会
+  //    打一条「API 进程拿到了 KB_SIGNING_KEY」的架构告警，看着像配置错了。
+  env: {
+    ...process.env,
+    DEMO_LAN: '1',
+    NODE_ENV: 'development',
+    DEV_OTP_INBOX: '1',
+    PORT: String(API_PORT),
+    KB_SIGNING_KEY: '',
+  },
+})
 
 /**
- * ② 静态服务：绑 0.0.0.0 另一台电脑才打得开。
+ * ② worker：**签名在它这里做，API 不签名**。
+ *
+ * ⚠️ 不起它，后台点「发布」只会拿到 202「排上了」，任务永远躺在队列里 ——
+ *    界面一直转，谁看都以为卡住了。`KB_SIGNING_KEY` 从 backend/.env 读。
+ */
+start('worker', process.execPath, ['--experimental-strip-types', 'src/worker.ts'], {
+  cwd: join(ROOT, 'backend'),
+  env: { ...process.env, DEMO_LAN: '1', NODE_ENV: 'development', DEV_OTP_INBOX: '1' },
+})
+
+/**
+ * ③ 静态服务：绑 0.0.0.0 另一台电脑才打得开。
  *
  * ⚠️ **后台也一起发**（`/admin/`）。现场是"一台电脑跑服务、另一台电脑开浏览器"，
- *    对方打 `localhost:4398` 只会连到他自己 —— 必须走这台机器的局域网 IP。
+ *    对方打 `localhost:4399` 只会连到他自己 —— 必须走这台机器的局域网 IP。
  */
 const adminDist = join(ROOT, 'admin/dist')
 const adminReady = existsSync(join(adminDist, 'index.html'))
@@ -147,7 +179,7 @@ if (!adminReady) {
   console.log('')
   console.log('  ⚠️ 没有后台构建产物（admin/dist）。后台会打不开，先跑：npm --prefix admin run build')
 }
-start('h5', 'node', [join(ROOT, 'scripts/serve.mjs'), String(H5_PORT), join(ROOT, 'dist/build/h5')], {
+start('h5', process.execPath, [join(ROOT, 'scripts/serve.mjs'), String(H5_PORT), join(ROOT, 'dist/build/h5')], {
   env: {
     ...process.env,
     HOST: '0.0.0.0',
@@ -156,10 +188,10 @@ start('h5', 'node', [join(ROOT, 'scripts/serve.mjs'), String(H5_PORT), join(ROOT
   },
 })
 
-// ③ 打印验证提示
+// ④ 打印验证提示
 setTimeout(() => {
   console.log('')
-  console.log('  ✅ 都起来了。另一台电脑：农户端开「手机/另一台电脑」那条，后台开「管理后台」那条。')
+  console.log('  ✅ 都起来了（API / worker / 静态服务）。另一台电脑：农户端开「手机/另一台电脑」那条，后台开「管理后台」那条。')
   console.log('  ⚠️ 手机和电脑要连**同一个 WiFi**。')
   console.log('  ⚠️ 电脑防火墙可能拦 4399/18090 —— 弹窗要点「允许」。')
   console.log('  停止：Ctrl+C')

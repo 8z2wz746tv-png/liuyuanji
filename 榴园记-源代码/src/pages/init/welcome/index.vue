@@ -45,8 +45,14 @@ const checking = ref(true)
 
 onMounted(async () => {
   if (!HAS_BACKEND) {
-    // 演示模式没有"登录"这回事，直接给按钮
-    checking.value = false
+    /**
+     * ⚠️ 2026-10-25 **纯演示版：直接进首页，不再让用户点「开始使用」**。
+     *    原来这里只把 `checking` 置假、停在欢迎页等用户点按钮，
+     *    而那个按钮去的是**登录页** —— 没有后端时登录页只会弹一句
+     *    「还没接后端」然后原地不动。等于用户被卡在欢迎页→登录页之间，进不去 App。
+     *    演示版没有"登录"这回事，直接放行到首页。
+     */
+    uni.reLaunch({ url: '/pages/v2-home/index' })
     return
   }
   await Promise.race([

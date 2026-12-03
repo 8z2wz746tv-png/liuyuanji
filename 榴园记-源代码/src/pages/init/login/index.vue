@@ -299,6 +299,18 @@ async function showDiagnosis(): Promise<void> {
 function goRegister(): void {
   uni.navigateTo({ url: '/pages/init/register/index' })
 }
+
+/**
+ * 纯演示版专用：没有后端时直接进首页。
+ *
+ * ⚠️ 用 `reLaunch` 不是 `navigateTo`：首页是主页面，用 navigateTo 会把它堆在
+ *    登录页上面，用户按返回就又回到这个进不去的登录页。
+ *
+ * @sideEffect 重定向到首页；首页数据来自包内演示种子（`restoreDemoData`）
+ */
+function enterDemo(): void {
+  uni.reLaunch({ url: '/pages/v2-home/index' })
+}
 </script>
 
 <template>
@@ -386,6 +398,15 @@ function goRegister(): void {
       <view class="reg">
         <text class="reg-t">还没有账号？</text>
         <text class="reg-l" @click="goRegister">立即注册</text>
+      </view>
+
+      <!-- ⑨-b **纯演示版专用**：没有后端时的唯一出口。
+           ⚠️ 2026-10-25 补：`!HAS_BACKEND` 时上面那些按钮点下去只会 toast
+              「还没接后端」然后原地不动 —— 从「我的 → 退出登录」回来就再也进不去了。
+              这里给一条明确的、能走的路：直接进首页（数据是包内演示数据）。 -->
+      <view v-if="!HAS_BACKEND" hover-class="pressed-shrink" class="demo-enter" @click="enterDemo">
+        <Icon name="camera" :size="20" />
+        <text>进入演示模式（不连服务器）</text>
       </view>
 
       <!-- ⑩ 连不上时能自己看明白：打哪个地址、哪个候选通、最后一次报错什么 -->
@@ -590,6 +611,28 @@ function goRegister(): void {
   transition: transform 120ms ease;
 }
 .alt:active {
+  transform: scale(0.98);
+}
+
+/* ⑨-b 演示模式入口。**只在没有后端时出现**，是这一页唯一能走通的路，
+   所以按主按钮的规格做（高 60、实心主色）—— 而不是做成一个不起眼的链接。
+   颜色全部取自已登记的对比度配对（--primary / #fff 实测 7:1）。 */
+.demo-enter {
+  width: 100%;
+  height: 60px;
+  margin-top: 14px;
+  border-radius: var(--r-btn);
+  background: var(--primary);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 18px;
+  font-weight: 600;
+  transition: transform var(--dur-tap) var(--ease);
+}
+.demo-enter:active {
   transform: scale(0.98);
 }
 

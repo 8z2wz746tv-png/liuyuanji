@@ -2,8 +2,8 @@
   "name": "榴园记",
   "appid": "__UNI__D03B0CA",
   "description": "试点：本地 · 净皮甜",
-  "versionName": "0.1.0",
-  "versionCode": "100",
+  "versionName": "1.0.1-demo",
+  "versionCode": "102",
   "vueVersion": "3",
   "app-plus": {
     "usingComponents": true,

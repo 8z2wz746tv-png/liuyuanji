@@ -6,6 +6,7 @@
 01-分类模型/   拍一颗果的特写 → 判断健康还是有病、是哪种病（图像分类）
 02-识别模型/   拍一片林子       → 找出果子在哪、处于哪个生长期（目标检测）
 03-通用/       两个都要用的环境清单与导出脚本
+04-标注工具/   labelImg 画框工具，带离线安装包，可整个拷给别人装
 ```
 
 ## 三步跑起来
@@ -22,6 +23,35 @@ python train.py
 ```
 
 没有显卡也能跑：脚本自动选设备，想强制用 CPU 加 `--device cpu`。
+
+## 更省事：双击 `训练助手.bat`
+
+根目录那个 **`训练助手.bat`** 会打开一个菜单，不用记命令：
+
+```
+   1) 分类模型 · 试水训练    3 轮 + 10% 数据，验证流程能通
+   2) 分类模型 · 完整训练    100 轮 + 全量（GPU 约 7 分钟）
+   3) 检测模型 · 试水训练
+   4) 检测模型 · 完整训练    150 轮 + 全量（GPU 约 2 小时）
+   5) 自定义训练参数         轮数 / 数据比例 / 输入尺寸 / 设备
+   6) 评估分类模型           7) 评估检测模型
+   8) 导出 ONNX             9) 查看已有训练结果
+   c) 环境与数据自检
+```
+
+它会先自检环境、数据、离线权重，缺东西时直接说缺什么，不会跑到一半才报错。
+菜单背后调的还是各目录的 `train.py` / `evaluate.py`（参数一模一样），
+所以「助手能跑、命令行不能跑」这种事不会发生 —— 它就是替你拼命令、转发日志、
+训练完读 `results.csv` 把指标报给你。
+
+不想开菜单也可以直接命令行用：
+
+```bash
+.venv\Scripts\python.exe train_helper.py --check              # 只自检
+.venv\Scripts\python.exe train_helper.py --run cls --smoke    # 非交互试水
+.venv\Scripts\python.exe train_helper.py --run det --epochs 50
+```
+
 
 ## 数据已经按训练要求排好（不用再整理）
 
@@ -53,6 +83,42 @@ python train.py
 
 **试水**用 `--epochs 3 --fraction 0.1` 几分钟出结果；**要交付的模型**用默认参数跑全量。
 
+### 本地实测（RTX 4070 Laptop + i9-13980HX，2026-10-22）
+
+| | 分类 | 检测 |
+|---|---|---|
+| 试水参数 | 1 轮 + 10% 数据 | 1 轮 + 10% 数据 |
+| 试水总耗时（首次） | **3 分 41 秒** | **14 分 22 秒** |
+| 同样命令（已有 cache） | — | **5 分 49 秒** |
+| 其中训练段 | 6 步 / 5.8 秒 | 30 步 / 5 分 14 秒（**10.5 秒/步**） |
+| 指标 | top1 0.239 | mAP50 0.140 |
+
+三条要看懂：
+
+1. **试水指标低是正常的**。只跑了 1 轮、只用了 10% 数据，模型还没学到东西
+   （分类从 0.2 起步 ≈ 五选一乱猜，检测 0.14 同理）。试水的意义只是「流程通不通」，
+   不是「模型好不好」。
+2. **检测首次慢，是慢在扫数据**。首次要在 4705 张图上建 `数据/*.cache`，
+   建完再跑同一命令只要 5 分 49 秒。所以「第二次快得多」不是错觉。
+   ⚠️ 换个文件夹拷走这套数据，cache 里的绝对路径就失效了，会重新扫一遍。
+3. **检测的每步也比分类慢 10 倍**（10.5 秒 vs 0.97 秒）。像素量其实一样，
+   差距在数据侧：mosaic 增强要拼 4 张图、还要解码 140 KB 的 jpg，
+   Windows 上的 8 个 dataloader worker 又是 spawn 起来的，开销比 Linux 大。
+   另外「1 轮」实际要过两遍验证集（训练中途一遍、结束后 best.pt 再一遍）。
+
+   **所以正式跑检测之前，先跑一次 `--epochs 1` 全量测速度**，按实测值再定轮数，
+   别直接按下表「2 小时」的预期开 150 轮。
+
+## ⚠️ 两个看着像出错、其实没错的地方
+
+1. **日志里的路径少了中文**。会看到
+   `Logging results to D:\\\02-\\runs\detect`、`saved as 'D:\\\02-\\...\best.onnx'`。
+   这是 ultralytics 打印时把中文段吃掉导致的**显示问题**，真实文件好好地在
+   `02-识别模型/训练结果/runs/detect/`。别去 `D:\02-` 找，那里什么都没有。
+2. **`Results saved to ...\val2`**。每评估一次就多一个 `val2/`、`val3/`，
+   这是 ultralytics 的惯例（不覆盖旧结果），不是出错。真正要看的指标在它上面那行。
+
+
 ## 这份学生版覆盖什么、不覆盖什么
 
 ✅ 覆盖（够训出能上线替换的模型）：
@@ -74,7 +140,11 @@ python train.py
 | `*/数据/` | 训练/验证/测试。**测试集训练中不许碰**，最后只评一次 |
 | `*/基座模型/` | 预训练起点（yolo11n），不是我们的成果 |
 | `*/训练脚本/` | `train.py` + `evaluate.py`，够用就好 |
-| `*/训练结果/` | 训练产出（`runs/`）+ **线上正在用的 `best.onnx`** + 训练报告 |
+| `*/训练结果/` | 训练产出（`runs/`）+ 导出的 `disease_cls_yolo11n.onnx` / `phenology_yolo11n.onnx` + 训练报告 |
+| `训练助手.bat` | 交互菜单（壳），双击就用 |
+| `train_helper.py` | 菜单的全部逻辑。`.bat` 只负责找到 `.venv` 的 python 再启动它 |
+| `weights/` | 离线权重。首次训练 ultralytics 会自检 AMP 并去 GitHub 下 `yolo11n.pt`，断网时会卡几分钟，这里放一份就不会 |
+| `04-标注工具/` | labelImg + 离线包。双击 `安装标注工具.bat` 装好，之后命令行敲 `labelImg` 就能开。详见该目录的 `README.md` |
 
 ## ⚠️ 三条不许踩的线
 
@@ -90,5 +160,33 @@ python 03-通用/导出脚本/export_onnx.py --task cls --weight 01-分类模型
 python 03-通用/导出脚本/export_onnx.py --task det --weight 02-识别模型/训练结果/runs/detect/weights/best.pt
 ```
 
-导出的 ONNX 复制到榴园记项目的 `backend/models/`（服务端）和 `src/static/models/`（端上兜底）。
-**文件名与输入尺寸由项目的 `packages/contracts/src/vision.ts` 统一规定**，改之前先看那份。
+**导出出来的文件名已经是代码认得的名字，不用手动改**：
+
+| 任务 | 产物 | 输入尺寸 |
+|---|---|---|
+| `--task cls`（病害分类） | `01-分类模型/训练结果/disease_cls_yolo11n.onnx` | 320 |
+| `--task det`（生长期检测） | `02-识别模型/训练结果/phenology_yolo11n.onnx` | 640 |
+
+ultralytics 自己只会产出一个 `runs/<run>/weights/best.onnx`，脚本把它复制成上面这个名字放到
+「训练结果/」这一层，顺手少一步改名的工序（也少一次 `xxx(1).onnx` 的事故）。
+
+把这两个文件复制到榴园记项目的两处：
+
+- `backend/models/`（服务端）
+- `src/static/models/`（端上兜底）
+
+嫌手动复制麻烦，可以让脚本直接放过去（`--copy-to` 可写多次）：
+
+```bash
+python 03-通用/导出脚本/export_onnx.py --task cls \
+    --weight 01-分类模型/训练结果/runs/classify/weights/best.pt \
+    --copy-to ../../榴园记-源代码/backend/models \
+    --copy-to ../../榴园记-源代码/src/static/models
+```
+
+⚠️ **换完模型必须重启后端**。模型是懒加载 + 进程内缓存
+（`backend/src/modules/vision/model/runtime.ts`），只替换文件不会生效，还是跑旧模型。
+
+⚠️ 名字和尺寸由项目的 `packages/contracts/src/vision.ts` 的 `VISION_MODELS` 统一规定，
+改之前先看那份。三处必须一致：`vision.ts` 的 `serverFile` ←→ `export_onnx.py` 的
+`SERVER_FILE` ←→ `train_helper.py` 的 `server_file`。

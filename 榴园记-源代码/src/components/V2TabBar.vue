@@ -10,6 +10,8 @@
  * ⚠️ **图标不用内联 `<svg>`**：uni-app 模板不保证认（见 `icons.ts` 顶部那条跨端理由）。
  *    用户给的 5 条路径存成了 `src/static/v2tb-tab/*.svg`，照旧用 **CSS mask + currentColor**。
  */
+import { computed } from 'vue'
+
 import { maskStyle } from './tabMask'
 
 const props = withDefaults(
@@ -32,6 +34,23 @@ const emit = defineEmits<{ change: [i: number] }>()
 function shoot() {
   uni.navigateTo({ url: `/pages/capture/index?mode=${props.mode}` })
 }
+
+/**
+ * 网格单元：4 个页签 + 中间插一个**空位**给相机键。
+ *
+ * ⚠️ 原来底部是 4 列网格、相机键再用 `left:50%` 浮在中间 ——
+ *    它压的是「果园 / 资讯」之间的接缝，两边距离只能看着差不多，**没法相等**
+ *    （用户要求：四个按钮和拍照键的间距一致）。
+ *    改成 5 列等宽、相机占第 3 格，五个元素的中心自然等距。
+ */
+const cells = computed(() => {
+  const out: ({ t: string; key: string; i: number } | null)[] = []
+  props.tabs.forEach((t, i) => {
+    if (i === 2) out.push(null)
+    out.push({ t: t.t, key: t.key, i })
+  })
+  return out
+})
 </script>
 
 <template>
@@ -40,22 +59,24 @@ function shoot() {
     <view class="v2tb-nav">
 
       <view
-        v-for="(t, i) in tabs"
-        :key="t.key"
+        v-for="c in cells"
+        :key="c ? c.key : 'cam-slot'"
         class="v2tb-tab"
-        :class="{ on: active === i }"
-        hover-class="v2tb-press"
+        :class="{ on: c !== null && active === c.i, 'v2tb-slot': c === null }"
+        :hover-class="c ? 'v2tb-press' : 'none'"
         :hover-start-time="0"
         :hover-stay-time="120"
-        @click="emit('change', i)"
+        @click="c && emit('change', c.i)"
       >
         <!-- ⚠️ **两层**：外层是圆（选中变绿），内层是 mask 出来的图标（选中变白）。
              不能只用一个元素 —— `mask` 会把 `box-shadow` 一起裁掉，
              想用 inset 阴影铺绿底是不行的（试过）。 -->
-        <view class="v2tb-ic">
-          <view class="v2tb-ic-in" :style="maskStyle(t.key)" />
-        </view>
-        <text class="v2tb-t">{{ t.t }}</text>
+        <template v-if="c">
+          <view class="v2tb-ic">
+            <view class="v2tb-ic-in" :style="maskStyle(c.key)" />
+          </view>
+          <text class="v2tb-t">{{ c.t }}</text>
+        </template>
       </view>
     </view>
 
@@ -94,7 +115,9 @@ function shoot() {
      可用高度 = 53 - 5×2 = 43；28(圆) + 2(间距) + 11.5(文字) = 41.5 ≤ 43。 */
   height: 53px;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  /* ⚠️ 5 列，不是 4 列：中间那列是**给相机键留的空位**。
+     4 列时相机浮在两个页签的接缝上，右边那个自然更近（用户指出的间距不一致）。 */
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   align-items: center;
   padding: 5px 3%;
   box-sizing: border-box;

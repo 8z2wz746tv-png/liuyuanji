@@ -3,6 +3,9 @@ node_modules/
 dist/
 unpackage/
 
+# 运行时上传的照片（backend 的媒体根目录，跑起来自己生成）
+backend/.media/
+
 # ⚠️ 私钥绝不能进仓库。
 # scripts/build-kb.mjs --gen-key 默认把私钥写到 .scratch/，这里连整个 .scratch 一起挡掉。
 # 生产的签名私钥请放密钥管理服务，连磁盘都不要落。
@@ -74,3 +77,6 @@ infra/seed/
 # CDP / Playwright 调试缓存与截图（可重新生成）
 output/
 .playwright-cli/
+
+# 自动化测试报告（`测试.bat` 每次跑都生成一份，可重新生成）
+测试报告/

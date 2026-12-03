@@ -27,6 +27,7 @@ import { DEMO_SEED, DEMO_SEED_IMAGES } from '@/fixtures/demoSeed'
 import { vision } from '@/vision'
 import { setForcedFailure } from '@/vision/mock'
 import { createUpload } from '@/services/backend/entities'
+import { HAS_BACKEND } from '@/services/backend/config'
 import { IMAGE_EXT, putMediaBytes, readFileBytes, sniffImageMime } from '@/services/backend/upload'
 
 
@@ -197,8 +198,12 @@ async function shoot(source: 'any' | 'album' = 'any') {
      * ⚠️ **必须先上传再识别**：模型跑在服务端，它按 `mediaId` 去存储里取那张图。
      *    不传的话服务端没有图可读 —— 而且这条顺带把"真拍的照片没存进 media 表"
      *    也补上了（原来只有示例图会上传，真拍的照片刷新就没了）。
+     *
+     * ⚠️ 纯演示版（没有后端）**根本不上传**：这里上传只会走一遍注定失败的请求，
+     *    平白让"按快门→出结论"多等几秒，控制台还刷一堆 warn。
+     *    没有 mediaId 时 `vision.identify` 直接走本地 WASM。
      */
-    const mediaId = await uploadPhoto(path, `shot-${Date.now()}`)
+    const mediaId = HAS_BACKEND ? await uploadPhoto(path, `shot-${Date.now()}`) : null
     const outcome = await vision.identify({
       mode: mode.value,
       imagePath: path,
@@ -258,6 +263,11 @@ async function shoot(source: 'any' | 'album' = 'any') {
       ...(outcome.modelVersion !== undefined ? { modelVersion: outcome.modelVersion } : {}),
       // 近景会检出多颗果：落成一批果子记录。整树模式没有果，不建批次
       detected: outcome.fruits,
+      /**
+       * 整树模式的**逐框位置**：只用来在结果页的照片上画框。
+       * ⚠️ 不要并进 `detected` —— 那是逐果明细，塞框进去会把"N 个框"读成"N 颗果"。
+       */
+      detections: outcome.detections ?? [],
     })
     if (!saved.ok || saved.shotId === undefined) {
       error.value = saved.hint ?? saved.message ?? '没记上'
@@ -388,7 +398,8 @@ function useSample() {
       const samplePath = `${DEMO_SEED_IMAGES}${sample.id}.jpg`
       void (async () => {
         // ⚠️ 先传图再记 —— `mediaId` 落库，缩略图才能跨刷新活下来
-        const mediaId = await uploadPhoto(samplePath, 'sample')
+        //     纯演示版没有后端，跳过上传（图片走本地路径，识别走本地 WASM）
+        const mediaId = HAS_BACKEND ? await uploadPhoto(samplePath, 'sample') : null
         // ⚠️ 一起带出去 —— `.then()` 里要据它决定"要不要告诉用户照片没传上"
         const saved = await saveShot({
           scope: currentScope.value,
@@ -426,7 +437,7 @@ function useSample() {
          *    ⚠️ 认知识别结论**照常**（传图失败不挡识别，那是原有设计）；
          *       这里只是补一句"这次只有结论、没有照片"。
          */
-        if (mediaId === null) {
+        if (HAS_BACKEND && mediaId === null) {
           uni.showToast({ title: '识别记上了；照片没传上去，下次打开会没有图', icon: 'none', duration: 3000 })
         }
         uni.navigateTo({ url: `/pages/result/index?shotId=${r.shotId}` })

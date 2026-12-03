@@ -4,7 +4,7 @@
  * ⚠️ 单独放在这里，是为了让 `modes/*` 能引用它而不反过来依赖 `service`——
  *    否则会形成 service → modes → service 的环。
  */
-import type { VisionModelInfo } from '@shiliu/contracts'
+import type { VisionBoxHit, VisionModelInfo } from '@shiliu/contracts'
 
 export type VisionResult =
   | {
@@ -15,6 +15,14 @@ export type VisionResult =
       confidence: number
       /** 检测框数（NMS 之后）。近景模式恒为 0 —— 它整图一个标签，没有框 */
       boxes: number
+      /**
+       * 逐框位置（原图归一化 0~1）。**只用来在照片上画框，不是果子明细**。
+       *
+       * ⚠️ 跟 `boxes` 的分工：`boxes` 是数量（老字段，保留给统计/兼容），
+       *    这里是每个框在哪、多可信、判成什么期别。两者长度在 NMS 之后应当相等。
+       * ⚠️ 近景模式恒为 `[]`：分类器整图一个标签，本来就出不了框。
+       */
+      detections: VisionBoxHit[]
       /** 近景模式的病害结论：`[]` = 判过没病；非空 = 具体病害。整树模式恒为 `[]` */
       defects: string[]
       /**

@@ -188,7 +188,13 @@ server.headersTimeout = 35_000
 const HOST = process.env.HOST || '127.0.0.1'
 server.listen(PORT, HOST, () => {
   const ip = networkInterfaces()
-  const lan = Object.values(ip).flat().filter((x) => x && x.family === 'IPv4' && !x.internal).map((x) => x.address)[0]
+  // ⚠️ 选「真实网卡 + 私有网段」：只剔 169.254 还不够 —— 这台机器上有 VMware 的
+  //    192.168.71.1，按接口顺序它会排在 WLAN 前面，打出来就是手机连不上的地址。
+  const score = (n) => (/^(en\d|wlan|wifi|eth|以太网|无线)/i.test(n) ? 0
+    : /(virtual|vmware|vmnet|vbox|vethernet|hyper-v|wsl|docker|loopback|tap|tun|bluetooth|蓝牙|本地连接)/i.test(n) ? 2 : 1)
+  const lan = Object.entries(ip)
+    .flatMap(([n, addrs]) => (addrs ?? []).filter((x) => x && x.family === 'IPv4' && !x.internal && !x.address.startsWith('169.254.')).map((x) => ({ n, a: x.address })))
+    .sort((p, q) => score(p.n) - score(q.n))[0]?.a
   const proto = useTls ? 'https' : 'http'
   console.log(`静态服务器（${useTls ? 'HTTPS' : 'HTTP/1.1'} + keep-alive）`)
   console.log(`  本机    ${proto}://127.0.0.1:${PORT}/`)
